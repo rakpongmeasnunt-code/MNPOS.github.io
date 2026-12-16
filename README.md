@@ -1,6 +1,6 @@
 # MN POS
 
-A modern, offline-first point of sale for your staff. It runs entirely in the browser — no installation, build step or internet connection required.
+A modern, offline-first point of sale for your staff. It runs entirely in the browser — no installation or build step required — and can sync all your phones to one shared store so everyone sees the same products, sales and attendance.
 
 ## Open the app
 
@@ -98,7 +98,8 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Store name, address, phone, currency symbol and tax rate.
 - Receipt footer and demo PIN hints.
 - Light or dark theme.
-- Export a full JSON backup, restore a backup, clear sales history, or reset the demo store.
+- Export a full JSON backup, restore a backup, clear sales history, or reset this phone.
+- Connect or disconnect this phone from the shared store, and see its sync status.
 
 ## Roles at a glance
 
@@ -119,14 +120,38 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 ## Data and backups
 
-Everything is stored locally in the browser's `localStorage` under `novapos.v1`; the current cart uses `sessionStorage`.
+The store is saved in the browser's `localStorage` under `novapos.v1`; the current cart uses `sessionStorage`. When the shared store is connected, that same data is also kept in the cloud and every phone stays in sync.
 
 - **Back up regularly:** Settings → Data & backup → **Export**. This downloads a JSON file with products (including product photos), staff, orders, settings, the daily checklist, cup-count history, attendance records and manager notes.
-- **Clear sales history** deletes orders and resets receipt numbers, but keeps products, staff, settings, the checklist, cup counts, attendance and notes. **Reset to demo store** erases everything, including cup counts, attendance and notes.
+- **Clear sales history** deletes orders and resets receipt numbers, but keeps products, staff, settings, the checklist, cup counts, attendance and notes. On a connected phone it updates the shared store, so it needs an internet connection.
+- **Restore a backup** replaces everything with the JSON file. On a connected phone it also updates the shared store (internet required). **Reset this phone** wipes this phone's local copy — on a connected phone it then re-downloads the latest data from the shared store.
 - **Move to another PC:** export on the old machine, copy the JSON file, open MN POS on the new machine and use **Restore backup**.
-- **Clearing browser data, using a different browser, or using a different Windows user will show a different (or empty) store.** Export a backup before clearing anything.
 - The app works offline, but the browser must allow local storage. If storage is blocked, a warning appears and changes will not survive a refresh.
 - Card and ABA payments are recorded for reporting; MN POS does not process real card or ABA transactions. Use your existing card terminal and ABA app alongside it, then confirm the payment in MN POS once it is received.
+
+## Shared store — sync all your phones
+
+MN POS can keep every phone on the same data using a free Supabase project as the shared database. The cloud copy is authoritative: receipt numbers are assigned by the server and stock changes are applied one at a time, so two phones ringing up the same product can never overwrite each other. Each phone keeps its own local copy and an outbox, so sales continue offline and sync later.
+
+### One-time setup (manager)
+
+1. Create a free project at [supabase.com](https://supabase.com), open **SQL Editor**, and run the whole contents of `supabase-setup.sql`.
+2. In **Authentication → Users**, add one shared store user (for example `store@yourcafe.com`). Enable **Auto Confirm** so no email verification is needed.
+3. In **Authentication → Providers → Email**, turn **off** "Allow new users to sign up" so only the account you created can sign in.
+4. Open MN POS on the phone that already has your real data, go to **Settings → Connect shared store**, and sign in with the store account. Because that phone already has data, MN POS offers to **Create the shared store** and uploads it once.
+5. On each of the other phones, open MN POS and sign in with the same store account. They download the shared store automatically. Staff then sign in with their own PIN as usual.
+
+### How it works
+
+- **Cloud is authoritative.** When a sale is made online, the server assigns the receipt number and adjusts stock transactionally. When offline, the sale is saved on the phone with a temporary number and reconciled once it reconnects.
+- **Small, safe updates.** Normal edits (products, prices, photos, attendance, notes) are sent as field-level changes, so phones editing different things never overwrite each other.
+- **Sync status.** The chip in the top bar shows **Synced**, **Syncing**, **Offline** or a pending count. Tap it to sync now.
+- **First phone wins the empty store.** A phone with no saved data can never create the shared store, so demo data is never accidentally uploaded. Only a phone that already has your data creates the initial store.
+- The Supabase **publishable (anon) key is safe to include** in the app; it is used with row-level security and server functions that check store membership. Never put the `service_role` key or the database password in the app.
+
+### Never share these
+
+- The Supabase **`service_role` key** and the **database password** must stay private and never appear in the app files. The app only uses the publishable anon key.
 
 ## Printing receipts
 
@@ -150,7 +175,8 @@ For a smoother setup, set your receipt printer as the default printer and enable
 | --- | --- |
 | `index.html` | App layout and markup |
 | `styles.css` | Themes, responsive layout and print styles |
-| `app.js` | Application logic and local data |
+| `app.js` | Application logic, local data and cloud sync |
+| `supabase-setup.sql` | Database schema and functions to run once in Supabase |
 | `Open POS.bat` | Launch in the default browser |
 | `Open POS (App Mode).bat` | Launch in a dedicated Edge app window |
 
@@ -159,5 +185,5 @@ For a smoother setup, set your receipt printer as the default printer and enable
 - **Nothing happens when I double-click the launcher:** right-click `index.html` → Open with → your browser.
 - **My data disappeared:** check that you are using the same browser and Windows user, and that you did not clear browsing data. Restore your latest backup from Settings.
 - **The app opens but says storage is blocked:** allow local storage / cookies for local files in your browser settings, or use Edge/Chrome.
-- **PIN lost:** a head manager or manager can set a new PIN in Staff. If the only manager PIN is lost, restore a backup or reset the demo store (which erases current data).
-- **Need to start over:** Settings → Reset to demo store restores the original products, demo team and sample orders.
+- **PIN lost:** a head manager or manager can set a new PIN in Staff. If the only manager PIN is lost, restore a backup or reset this phone (which erases this phone's copy).
+- **Need to start over:** Settings → Reset this phone wipes this phone's local copy. On a connected phone it then re-downloads the shared store; otherwise the phone starts fresh.

@@ -94,7 +94,8 @@ const ICONS = {
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   userCheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>',
-  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>'
+  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>'
 };
 
 /* ---------- tiny helpers ---------- */
@@ -645,19 +646,13 @@ function normalizeState(raw) {
 
 function loadState() {
   const raw = storage.get(STORAGE_KEY);
-  if (!raw) {
-    const seeded = seedState();
-    persistState(seeded);
-    return seeded;
-  }
+  if (!raw) return seedState();
   try {
     return normalizeState(JSON.parse(raw));
   } catch (err) {
     console.error('MN POS: could not read saved data', err);
     lastDataWarning = true;
-    const seeded = seedState();
-    persistState(seeded);
-    return seeded;
+    return seedState();
   }
 }
 
@@ -1233,6 +1228,11 @@ function updateSyncUi(nextState) {
     else if (syncStatus === 'pending') chip.title = pendingCount() + ' change(s) waiting. Click to sync now.';
     else chip.title = 'Shared store: ' + (cloudSession ? cloudSession.email : 'not connected') + '. Click to sync now.';
   }
+  const sideNote = $('#sideNote');
+  if (sideNote) {
+    sideNote.textContent = 'MN POS v' + APP_VERSION + ' · '
+      + (cloudSession ? (syncStatus === 'local' ? 'Shared store' : syncStatusLabel(syncStatus)) : 'This phone only');
+  }
   updateCloudSettingsStatus();
 }
 
@@ -1259,6 +1259,14 @@ function cloudStatusMeta() {
   };
 }
 
+function renderCloudStatusActions() {
+  if (cloudSession) {
+    return `<button class="btn btn-ghost btn-sm" data-action="sync-now">${ICONS.swap} Sync now</button>
+      <button class="btn btn-ghost btn-sm" data-action="disconnect-store" style="color:var(--danger)">${ICONS.cloud} Disconnect this phone</button>`;
+  }
+  return `<button class="btn btn-primary btn-sm" data-action="cloud-connect">${ICONS.cloud} Connect shared store</button>`;
+}
+
 function updateCloudSettingsStatus() {
   const meta = cloudStatusMeta();
   const dot = $('#cloudStatusDot');
@@ -1268,7 +1276,13 @@ function updateCloudSettingsStatus() {
   const detail = $('#cloudStatusDetail');
   if (detail) detail.textContent = meta.detail;
   const versionEl = $('#cloudStatusVersion');
-  if (versionEl) versionEl.textContent = 'v' + syncVersion + (pendingCount() ? ' · ' + pendingCount() + ' waiting' : ' · up to date');
+  if (versionEl) {
+    versionEl.textContent = cloudSession
+      ? 'v' + syncVersion + (pendingCount() ? ' · ' + pendingCount() + ' waiting' : ' · up to date')
+      : 'v' + APP_VERSION + ' · this phone only';
+  }
+  const actions = $('#cloudStatusActions');
+  if (actions) actions.innerHTML = renderCloudStatusActions();
 }
 
 /* ---------- cloud screens ---------- */
@@ -1311,6 +1325,8 @@ function showCloudScreen(message) {
   if (form) form.hidden = false;
   const setup = $('#cloudSetup');
   if (setup) setup.hidden = true;
+  const localBtn = $('#cloudLocalBtn');
+  if (localBtn) localBtn.hidden = !cloudHadLocalData;
   bootstrapCtx = null;
   showCloudError(message || '');
   renderCloudScreen();
@@ -1352,6 +1368,8 @@ function setCloudBusy(busy, label) {
 function showCloudError(message) {
   const el = $('#cloudError');
   if (el) el.textContent = message || '';
+  const setupEl = $('#cloudSetupError');
+  if (setupEl) setupEl.textContent = message || '';
 }
 
 async function handleCloudSubmit(event) {
@@ -1488,11 +1506,40 @@ function disconnectSharedStore() {
     onConfirm: () => {
       stopCloudSync();
       saveCloudSession(null);
+      syncVersion = 0;
+      pendingPatchOps = [];
+      pendingQueue = [];
+      saveSyncState();
       session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
       storage.sessionRemove(CART_KEY);
       closeCart(true);
+      updateSyncUi('local');
       showCloudScreen('This phone was disconnected from the shared store.');
       toast('Phone disconnected', 'info');
+    }
+  });
+}
+
+function useCloudLocalMode() {
+  if (!cloudHadLocalData) {
+    showCloudError('This phone has no saved store yet. Connect the phone that already has your data.');
+    return;
+  }
+  stopCloudSync();
+  showPinScreen();
+  toast('Running on this phone only — nothing is shared.', 'info');
+}
+
+function connectSharedStore() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  confirmDialog({
+    title: 'Connect to the shared store?',
+    message: 'You will sign out and enter the shared store account. If this phone has your current data and the shared store does not exist yet, it will be uploaded once as the initial store. Otherwise this phone will download the shared store.',
+    confirmText: 'Continue',
+    danger: false,
+    onConfirm: () => {
+      doLogout();
+      showCloudScreen();
     }
   });
 }
@@ -2019,6 +2066,19 @@ function bindEvents() {
   document.addEventListener('keydown', handleKeydown);
   $('#modalRoot').addEventListener('mousedown', (e) => {
     if (e.target === $('#modalRoot')) closeModal();
+  });
+
+  const cloudForm = $('#cloudForm');
+  if (cloudForm) cloudForm.addEventListener('submit', handleCloudSubmit);
+
+  window.addEventListener('online', () => {
+    if (CLOUD_ENABLED && cloudSession && syncStarted) {
+      updateSyncUi('syncing');
+      scheduleSync(250);
+    }
+  });
+  window.addEventListener('offline', () => {
+    if (CLOUD_ENABLED && cloudSession) updateSyncUi('offline');
   });
 }
 
@@ -2759,6 +2819,7 @@ function completeSale() {
   });
   const number = nextOrderNumber();
   const discount = session.discount ? { ...session.discount } : null;
+  const cloudConnected = Boolean(CLOUD_ENABLED && cloudSession && syncStarted);
   const order = {
     id: uid('ord'),
     number,
@@ -2783,7 +2844,8 @@ function completeSale() {
       footer: state.settings.receiptFooter
     },
     refunded: false,
-    refundedAt: null
+    refundedAt: null,
+    syncPending: cloudConnected ? true : undefined
   };
 
   items.forEach((item) => {
@@ -2794,7 +2856,34 @@ function completeSale() {
   });
   state.orders.push(order);
   state.counters.nextOrder = number + 1;
-  persistState();
+
+  if (cloudConnected) {
+    suppressDiffDepth += 1;
+    persistState();
+    suppressDiffDepth -= 1;
+    syncBaseState = jsonClone(state);
+  } else {
+    persistState();
+  }
+
+  if (cloudConnected) {
+    pendingQueue.push({
+      kind: 'checkout',
+      opId: newOpId(),
+      payload: {
+        orderId: order.id,
+        createdAt: order.createdAt,
+        items: items.map((item) => ({ productId: item.productId, variantId: item.variantId, qty: item.qty, name: item.name, price: item.price, emoji: item.emoji, color: item.color })),
+        discount,
+        payment: isCash ? { method: 'cash', tendered: tenderVal } : { method: order.payment.method },
+        staff: { id: session.staff.id, name: session.staff.name },
+        note: order.note
+      }
+    });
+    saveSyncState();
+    scheduleSync(120);
+    updateSyncUi('pending');
+  }
 
   session.cart = [];
   session.discount = null;
@@ -2805,7 +2894,7 @@ function completeSale() {
   renderPOS();
   pendingReceipt = order;
   openReceipt(order, { afterSale: true });
-  toast('Sale #' + number + ' completed', 'success');
+  toast(cloudConnected ? 'Sale queued — syncing with the shared store…' : 'Sale #' + number + ' completed', 'success');
 }
 
 /* ============================================================
@@ -2862,7 +2951,7 @@ function openReceipt(order, opts = {}) {
       <button class="btn btn-primary" data-action="close-modal">${opts.afterSale ? 'New sale' : 'Close'}</button>
     </div>`;
   const success = opts.afterSale
-    ? `<div class="receipt-success"><span class="rs-icon">${ICONS.check}</span><div><strong>Payment received — ${money(order.total, order.currency)}</strong><span>Sale #${esc(order.number)} is complete. You can print the receipt below.</span></div></div>`
+    ? `<div class="receipt-success"><span class="rs-icon">${ICONS.check}</span><div><strong>Payment received — ${money(order.total, order.currency)}</strong><span>${order.syncPending ? 'Sending to the shared store… the final receipt number will be confirmed once it syncs.' : 'Sale #' + esc(order.number) + ' is complete. You can print the receipt below.'}</span></div></div>`
     : '';
   openModal(success + `<div class="receipt-scroll">${receiptHTML(order)}</div>` + actions, 'receipt-modal');
 }
@@ -3015,6 +3104,7 @@ function requestRefund(orderId) {
 function doRefund(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order || order.refunded) return;
+  const cloudConnected = Boolean(CLOUD_ENABLED && cloudSession && syncStarted);
   order.refunded = true;
   order.refundedAt = new Date().toISOString();
   order.refundedBy = session.staff ? session.staff.name : 'Manager';
@@ -3024,11 +3114,28 @@ function doRefund(orderId) {
       p.stock = Number(p.stock) + Number(item.qty);
     }
   });
-  persistState();
+  if (cloudConnected) {
+    suppressDiffDepth += 1;
+    persistState();
+    suppressDiffDepth -= 1;
+    syncBaseState = jsonClone(state);
+  } else {
+    persistState();
+  }
+  if (cloudConnected) {
+    pendingQueue.push({
+      kind: 'refund',
+      opId: newOpId(),
+      payload: { orderId: order.id, refundedBy: order.refundedBy }
+    });
+    saveSyncState();
+    scheduleSync(120);
+    updateSyncUi('pending');
+  }
   pendingReceipt = null;
   if (!$('#modalRoot').hidden) closeModal();
   if (currentView === 'orders') renderOrdersBody();
-  toast('Order #' + order.number + ' refunded', 'success');
+  toast(cloudConnected ? 'Refund queued — syncing with the shared store…' : 'Order #' + order.number + ' refunded', 'success');
 }
 
 function openManagerPin(reason, onSuccess) {
@@ -3795,6 +3902,18 @@ function renderSettingsPage() {
       </div>
     </div>
 
+    <div class="card form-card cloud-status-card">
+      <div class="cloud-status">
+        <span class="cloud-status-dot" id="cloudStatusDot" data-state="local"></span>
+        <div class="cloud-status-info">
+          <strong id="cloudStatusTitle">Shared store</strong>
+          <span id="cloudStatusDetail">Not connected</span>
+        </div>
+        <span class="cloud-status-version" id="cloudStatusVersion">v0 · this phone only</span>
+      </div>
+      <div class="cloud-status-actions" id="cloudStatusActions">${renderCloudStatusActions()}</div>
+    </div>
+
     <form id="settingsForm" data-form="settings" class="settings-grid">
       <div class="settings-col">
         <div class="card form-card">
@@ -3902,7 +4021,7 @@ function renderSettingsPage() {
         <button class="btn btn-ghost btn-sm" data-action="clear-sales" style="color:var(--danger)">${ICONS.trash} Clear</button>
       </div>
       <div class="data-action">
-        <div class="data-action-info"><strong>Reset to demo store</strong><span>Wipe everything and restore the original demo products, team and sample sales.</span></div>
+        <div class="data-action-info"><strong>Reset this phone</strong><span>${cloudSession ? 'Wipe this phone\'s local copy and re-download the latest data from the shared store.' : 'Wipe everything on this phone. It will start fresh.'}</span></div>
         <button class="btn btn-danger btn-sm" data-action="factory-reset">Reset</button>
       </div>
       <div class="storage-meter"><span>Local storage used</span><span><b>${sizeKB} KB</b> · saved automatically</span></div>
@@ -3965,13 +4084,67 @@ async function handleImportFile(event) {
     title: 'Restore this backup?',
     message: 'This replaces everything on this device with <b>' + data.products.length + ' products</b>, <b>' + data.staff.length + ' staff</b>, <b>' + data.orders.length + ' orders</b>, <b>' + dailyDayCount + ' cup-count day' + (dailyDayCount === 1 ? '' : 's') + '</b> and <b>' + attendanceDayCount + ' attendance day' + (attendanceDayCount === 1 ? '' : 's') + '</b>. You will be signed out.',
     confirmText: 'Restore backup',
-    onConfirm: () => {
-      state = normalizeState(data);
-      persistState();
+    onConfirm: () => performRestore(data)
+  });
+}
+
+async function performRestore(data) {
+  const next = normalizeState(data);
+  const connected = Boolean(CLOUD_ENABLED && cloudSession);
+  if (connected) {
+    if (!navigator.onLine) { toast('Restoring a backup needs an internet connection to update the shared store.', 'error'); return; }
+    if (pendingCount() > 0) { toast('Wait for pending changes to sync before restoring a backup.', 'error'); return; }
+    try {
+      const res = await cloudRpc('replace_store_state', { p_op_id: newOpId(), p_since_version: syncVersion, p_new_state: next });
+      if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
+      await applyServerResponse(res);
       storage.sessionRemove(CART_KEY);
       location.reload();
+    } catch (err) {
+      toast(isCloudNetworkError(err) ? 'No connection — the backup was not restored.' : ((err && err.message) || 'Could not restore the backup.'), 'error');
     }
-  });
+    return;
+  }
+  state = next;
+  persistState();
+  storage.sessionRemove(CART_KEY);
+  location.reload();
+}
+
+async function performClearSales() {
+  const connected = Boolean(CLOUD_ENABLED && cloudSession);
+  if (connected) {
+    if (!navigator.onLine) { toast('Clearing sales needs an internet connection to update the shared store.', 'error'); return; }
+    if (pendingCount() > 0) { toast('Wait for pending changes to sync before clearing sales.', 'error'); return; }
+    const next = jsonClone(state);
+    next.orders = [];
+    next.counters.nextOrder = 1001;
+    try {
+      const res = await cloudRpc('replace_store_state', { p_op_id: newOpId(), p_since_version: syncVersion, p_new_state: next });
+      if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
+      await applyServerResponse(res);
+      renderSettingsPage();
+      toast('Sales history cleared across the shared store', 'info');
+    } catch (err) {
+      toast(isCloudNetworkError(err) ? 'No connection — sales history was not cleared.' : ((err && err.message) || 'Could not clear sales history.'), 'error');
+    }
+    return;
+  }
+  state.orders = [];
+  state.counters.nextOrder = 1001;
+  persistState();
+  renderSettingsPage();
+  toast('Sales history cleared', 'info');
+}
+
+function performFactoryReset() {
+  stopCloudSync();
+  const keepSession = Boolean(CLOUD_ENABLED && cloudSession);
+  storage.remove(STORAGE_KEY);
+  storage.remove(CLOUD_SYNC_KEY);
+  storage.sessionRemove(CART_KEY);
+  if (!keepSession) saveCloudSession(null);
+  location.reload();
 }
 
 /* ============================================================
@@ -5833,6 +6006,21 @@ function handleDocumentClick(e) {
     case 'close-modal': closeModal(); break;
     case 'help': openHelp(); break;
 
+    case 'sync-now':
+      if (cloudSession) {
+        startCloudSync();
+        flushCloud({ silent: false });
+      } else {
+        toast('This phone is not connected to the shared store.', 'error');
+        if (isManager()) navigate('settings');
+      }
+      break;
+    case 'cloud-use-local': useCloudLocalMode(); break;
+    case 'cloud-bootstrap': handleCloudBootstrap(); break;
+    case 'cloud-back': showCloudScreen(); break;
+    case 'cloud-connect': connectSharedStore(); break;
+    case 'disconnect-store': disconnectSharedStore(); break;
+
     case 'set-category':
       posCategory = el.dataset.category || 'all';
       renderCategoryChips();
@@ -5978,27 +6166,19 @@ function handleDocumentClick(e) {
     case 'clear-sales':
       confirmDialog({
         title: 'Clear all sales history?',
-        message: 'This permanently deletes <b>' + state.orders.length + ' order' + (state.orders.length === 1 ? '' : 's') + '</b> and resets receipt numbers to #1001. Products, staff, settings, cup counts, checklists, attendance and manager notes are kept. Export a backup first if you want to keep a copy.',
+        message: 'This permanently deletes <b>' + state.orders.length + ' order' + (state.orders.length === 1 ? '' : 's') + '</b> and resets receipt numbers to #1001. Products, staff, settings, cup counts, checklists, attendance and manager notes are kept. Export a backup first if you want to keep a copy.' + (cloudSession ? ' Clearing sales updates the shared store, so every phone sees the change.' : ''),
         confirmText: 'Clear sales history',
-        onConfirm: () => {
-          state.orders = [];
-          state.counters.nextOrder = 1001;
-          persistState();
-          renderSettingsPage();
-          toast('Sales history cleared', 'info');
-        }
+        onConfirm: () => performClearSales()
       });
       break;
     case 'factory-reset':
       confirmDialog({
-        title: 'Reset everything?',
-        message: 'All products, staff, settings, sales, cup counts, attendance reviews and manager notes on this device will be replaced with the original demo store. This cannot be undone.',
-        confirmText: 'Reset to demo',
-        onConfirm: () => {
-          storage.remove(STORAGE_KEY);
-          storage.sessionRemove(CART_KEY);
-          location.reload();
-        }
+        title: 'Reset this phone?',
+        message: cloudSession
+          ? 'This wipes this phone\'s local copy of the store and re-downloads the latest data from the shared store. Nothing in the shared store is deleted.'
+          : 'This wipes everything on this phone, including products, staff, settings and sales. It will start fresh.',
+        confirmText: 'Reset this phone',
+        onConfirm: () => performFactoryReset()
       });
       break;
     default: break;
@@ -6079,9 +6259,12 @@ function handleDocumentChange(e) {
    BOOT
    ============================================================ */
 function init() {
+  const hadLocalRaw = Boolean(storage.get(STORAGE_KEY));
   state = loadState();
+  cloudHadLocalData = hadLocalRaw;
+  cloudSession = loadCloudSession();
+  loadSyncState();
   applyTheme(state.settings.theme);
-  renderLogin();
   bindEvents();
   tickClock();
   setInterval(tickClock, 15000);
@@ -6090,6 +6273,15 @@ function init() {
   }
   if (!storage.available) {
     setTimeout(() => toast('Browser storage is blocked. Sales will not persist on this device.', 'error'), 1100);
+  }
+
+  if (CLOUD_ENABLED && cloudSession) {
+    pullStoreOnBoot();
+  } else if (CLOUD_ENABLED && !cloudHadLocalData) {
+    showCloudScreen();
+  } else {
+    updateSyncUi('local');
+    renderLogin();
   }
 }
 

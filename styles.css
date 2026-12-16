@@ -1774,4 +1774,116 @@ svg { flex: none; }
   .receipt-refunded { display: none !important; }
 }
 
+/* ============================================================
+   SYNC CHIP
+   ============================================================ */
+.sync-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 30px; padding: 0 11px;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-2);
+  font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+  cursor: pointer; white-space: nowrap;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.sync-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.sync-chip .sync-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--text-3);
+  transition: background .2s ease, box-shadow .2s ease;
+}
+.sync-chip[data-state="synced"] .sync-dot { background: var(--success); }
+.sync-chip[data-state="syncing"] .sync-dot { background: var(--accent); animation: syncPulse 1.1s ease-in-out infinite; }
+.sync-chip[data-state="pending"] .sync-dot { background: var(--warning); animation: syncPulse 1.6s ease-in-out infinite; }
+.sync-chip[data-state="offline"] .sync-dot { background: var(--danger); }
+.sync-chip[data-state="error"] .sync-dot { background: var(--danger); }
+.sync-chip[data-state="local"] .sync-dot { background: var(--text-3); }
+@keyframes syncPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(90, 91, 240, .35); }
+  50% { box-shadow: 0 0 0 6px rgba(90, 91, 240, 0); }
+}
+
+/* ============================================================
+   SHARED STORE (cloud) SCREEN
+   ============================================================ */
+.cloud-screen {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(900px 520px at 100% 0%, rgba(123, 123, 255, .10), transparent 60%),
+    radial-gradient(760px 520px at 0% 100%, rgba(45, 212, 191, .07), transparent 60%),
+    var(--bg);
+  overflow: auto;
+}
+.cloud-decor { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cloud-decor .blob { position: absolute; border-radius: 50%; filter: blur(110px); opacity: .4; }
+.cloud-card {
+  position: relative; z-index: 2; width: 100%; max-width: 420px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-md);
+  padding: 30px 30px 28px;
+  animation: viewIn .35s ease;
+}
+.cloud-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+.cloud-logo {
+  width: 48px; height: 48px; border-radius: 14px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 21px; font-weight: 800; color: #fff;
+  background: linear-gradient(140deg, #6366f1, #a855f7 70%, #ec4899);
+  box-shadow: 0 10px 26px rgba(124, 92, 246, .32), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.cloud-eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--text-3); font-weight: 700; margin: 0 0 3px; }
+.cloud-brand h1 { font-size: 19px; letter-spacing: -.01em; color: var(--text); font-weight: 700; margin: 0; }
+.cloud-form { display: flex; flex-direction: column; gap: 14px; }
+.cloud-form h2 { font-size: 20px; letter-spacing: -.02em; color: var(--text); font-weight: 700; margin: 0; }
+.cloud-copy { color: var(--text-2); font-size: 13px; line-height: 1.6; margin: 0; }
+.cloud-error { min-height: 18px; font-size: 12.5px; line-height: 1.45; color: var(--danger); margin: 0; }
+.cloud-error:empty { display: none; }
+.cloud-foot { color: var(--text-3); font-size: 11px; line-height: 1.5; text-align: center; margin: 2px 0 0; }
+.cloud-summary {
+  padding: 14px 16px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); color: var(--accent-text);
+  font-size: 13px; font-weight: 600; line-height: 1.5;
+}
+.cloud-loading {
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+  padding: 30px 0; color: var(--text-2); font-size: 13.5px;
+}
+.spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ============================================================
+   SHARED STORE — SETTINGS PANEL
+   ============================================================ */
+.cloud-status-card { margin-bottom: 15px; }
+.cloud-status { display: flex; align-items: center; gap: 12px; }
+.cloud-status-dot {
+  width: 10px; height: 10px; border-radius: 50%; flex: none;
+  background: var(--text-3); box-shadow: 0 0 0 4px var(--surface-3);
+}
+.cloud-status-dot[data-state="synced"] { background: var(--success); }
+.cloud-status-dot[data-state="syncing"] { background: var(--accent); animation: syncPulse 1.1s ease-in-out infinite; }
+.cloud-status-dot[data-state="pending"] { background: var(--warning); }
+.cloud-status-dot[data-state="offline"] { background: var(--danger); }
+.cloud-status-dot[data-state="error"] { background: var(--danger); }
+.cloud-status-dot[data-state="local"] { background: var(--text-3); }
+.cloud-status-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cloud-status-info strong { font-size: 13.5px; font-weight: 650; color: var(--text); }
+.cloud-status-info span { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.cloud-status-version { margin-left: auto; font-size: 11px; color: var(--text-3); font-weight: 600; white-space: nowrap; }
+.cloud-status-actions { display: flex; gap: 9px; margin-top: 14px; flex-wrap: wrap; }
+.cloud-status-actions .btn { flex: 1 1 auto; }
+
+@media (max-width: 520px) {
+  .cloud-card { padding: 24px 20px 22px; }
+  .cloud-status { flex-wrap: wrap; }
+  .cloud-status-version { margin-left: 22px; }
+}
+
 

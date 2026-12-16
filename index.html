@@ -57,7 +57,7 @@
         </div>
       </div>
 
-      <p class="login-local">Local-first &middot; Your data stays on this device</p>
+      <p class="login-local">Offline-ready &middot; Syncs across all your phones</p>
     </div>
 
     <div class="login-right">
@@ -97,6 +97,56 @@
 
         <p class="demo-hint" id="demoHint">Demo PINs &middot; Head Manager <b>3333</b> &middot; Manager <b>1234</b> &middot; Cashier <b>1111</b></p>
         <p class="login-foot">Authorized staff only &middot; Ask your manager for a PIN reset</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SHARED STORE (cloud) ================= -->
+  <div id="cloudScreen" class="cloud-screen" hidden>
+    <div class="cloud-decor" aria-hidden="true">
+      <span class="blob blob-a"></span>
+      <span class="blob blob-b"></span>
+      <span class="grid-lines"></span>
+    </div>
+
+    <div class="cloud-card">
+      <div class="cloud-brand">
+        <span class="cloud-logo" id="cloudStoreBadge">M</span>
+        <div>
+          <p class="cloud-eyebrow">Shared store</p>
+          <h1 id="cloudStoreName">MN Store</h1>
+        </div>
+      </div>
+
+      <div class="cloud-loading" id="cloudLoading" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <p id="cloudLoadingText">Loading the shared store…</p>
+      </div>
+
+      <form class="cloud-form" id="cloudForm" novalidate>
+        <h2>Connect this phone</h2>
+        <p class="cloud-copy">Sign in with the store account to share products, sales and attendance across all your phones. Staff still sign in with their own 4-digit PIN.</p>
+        <div class="field">
+          <label for="cloudEmail">Store email</label>
+          <input class="input" id="cloudEmail" type="email" inputmode="email" autocomplete="username" placeholder="store@example.com" />
+        </div>
+        <div class="field">
+          <label for="cloudPassword">Password</label>
+          <input class="input" id="cloudPassword" type="password" autocomplete="current-password" placeholder="••••••••" />
+        </div>
+        <p class="cloud-error" id="cloudError" role="alert"></p>
+        <button class="btn btn-primary btn-block" id="cloudConnectBtn" type="submit">Connect store</button>
+        <button class="btn btn-ghost btn-block" id="cloudLocalBtn" type="button" data-action="cloud-use-local">Use this phone only</button>
+        <p class="cloud-foot">The store account is created once by the manager. Ask them for the shared store email and password.</p>
+      </form>
+
+      <div class="cloud-form" id="cloudSetup" hidden>
+        <h2>Create the shared store</h2>
+        <p class="cloud-copy">This phone already has your current data. Upload it once to create the shared store that the other phones will join.</p>
+        <div class="cloud-summary" id="cloudSetupSummary"></div>
+        <p class="cloud-error" id="cloudSetupError" role="alert"></p>
+        <button class="btn btn-primary btn-block" id="cloudBootstrapBtn" data-action="cloud-bootstrap">Create shared store</button>
+        <button class="btn btn-ghost btn-block" type="button" data-action="cloud-back">Back</button>
       </div>
     </div>
   </div>
@@ -152,7 +202,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           <span>Sign out</span>
         </button>
-        <p class="side-note">MN POS v1.4 &middot; Local data</p>
+        <p class="side-note" id="sideNote">MN POS v1.5 &middot; Shared store</p>
       </div>
     </aside>
 
@@ -164,6 +214,10 @@
           <p id="pageSubtitle" class="topbar-sub">Build the order, then charge.</p>
         </div>
         <div class="topbar-right">
+          <button class="sync-chip" id="syncChip" data-action="sync-now" data-state="local" type="button">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="syncChipText">This phone only</span>
+          </button>
           <div class="clock" id="clock"><span class="clock-date">Mon, Jan 1</span><span class="clock-time">00:00</span></div>
           <button class="icon-btn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
