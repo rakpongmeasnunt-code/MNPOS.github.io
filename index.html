@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>MN POS</title>
+  <meta name="theme-color" content="#0b0f1d" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%237c7cff'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M20 44V20l24 24V20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ================= LOGIN ================= -->
+  <div id="loginScreen" class="login">
+    <div class="login-decor" aria-hidden="true">
+      <span class="blob blob-a"></span>
+      <span class="blob blob-b"></span>
+      <span class="grid-lines"></span>
+    </div>
+
+    <div class="login-brand">
+      <div class="brand-lockup">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="26" height="26"><path d="M20 44V20l24 24V20" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-word">MN<span class="brand-word-dim">POS</span></span>
+      </div>
+
+      <div class="login-hero">
+        <p class="login-eyebrow">Point of sale, reimagined</p>
+        <h1>The checkout your<br>team will <span class="grad-text">love.</span></h1>
+        <p class="login-sub">Ring up orders, take payments and track your store — fast, offline and beautifully simple.</p>
+        <ul class="login-features">
+          <li><span class="tick">✓</span> Lightning-fast checkout</li>
+          <li><span class="tick">✓</span> Live sales &amp; stock reports</li>
+          <li><span class="tick">✓</span> Works offline on this device</li>
+        </ul>
+      </div>
+
+      <div class="login-floats" aria-hidden="true">
+        <div class="float-card float-receipt">
+          <div class="float-dot"></div>
+          <div>
+            <strong>Order #1042</strong>
+            <span>3 items &middot; $24.90</span>
+          </div>
+          <span class="float-badge">Paid</span>
+        </div>
+        <div class="float-card float-sales">
+          <div class="float-spark">
+            <i style="height:32%"></i><i style="height:54%"></i><i style="height:42%"></i><i style="height:76%"></i><i style="height:100%"></i>
+          </div>
+          <div>
+            <span>Today's sales</span>
+            <strong>$1,284.50</strong>
+          </div>
+          <span class="float-up">+18%</span>
+        </div>
+      </div>
+
+      <p class="login-local">Local-first &middot; Your data stays on this device</p>
+    </div>
+
+    <div class="login-right">
+      <div class="login-card">
+        <div class="login-store">
+          <span class="login-store-badge" id="loginStoreBadge">N</span>
+          <div>
+            <p class="login-store-label">Welcome to</p>
+            <h2 id="loginStoreName">MN Cafe</h2>
+          </div>
+        </div>
+
+        <h3 class="login-title">Staff sign in</h3>
+        <p class="login-copy">Enter your 4-digit PIN to start your shift.</p>
+
+        <div class="pin-dots" id="pinDots" aria-label="PIN entry">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <p class="pin-error" id="pinError" role="alert"></p>
+
+        <div class="keypad login-keypad" id="loginKeypad">
+          <button type="button" data-key="1">1</button>
+          <button type="button" data-key="2">2</button>
+          <button type="button" data-key="3">3</button>
+          <button type="button" data-key="4">4</button>
+          <button type="button" data-key="5">5</button>
+          <button type="button" data-key="6">6</button>
+          <button type="button" data-key="7">7</button>
+          <button type="button" data-key="8">8</button>
+          <button type="button" data-key="9">9</button>
+          <button type="button" class="keypad-ghost" data-key="clear">Clear</button>
+          <button type="button" data-key="0">0</button>
+          <button type="button" class="keypad-ghost" data-key="back" aria-label="Delete last digit">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/></svg>
+          </button>
+        </div>
+
+        <p class="demo-hint" id="demoHint">Demo PINs &middot; Head Manager <b>3333</b> &middot; Manager <b>1234</b> &middot; Cashier <b>1111</b></p>
+        <p class="login-foot">Authorized staff only &middot; Ask your manager for a PIN reset</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= APP ================= -->
+  <div id="app" class="app" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="24" height="24"><path d="M20 44V20l24 24V20" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-text"><span class="brand-word">MN</span><span class="brand-sub">Point of sale</span></span>
+      </div>
+
+      <nav class="nav" id="nav" aria-label="Main navigation">
+        <button class="nav-btn" data-nav="pos" title="Point of Sale">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <span>Point of Sale</span>
+        </button>
+        <button class="nav-btn" data-nav="orders" title="Orders">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+          <span>Orders</span>
+        </button>
+        <button class="nav-btn" data-nav="daily" title="Daily Operations">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+          <span>Daily</span>
+        </button>
+        <button class="nav-btn" data-nav="attendance" title="Attendance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Attendance</span>
+        </button>
+        <button class="nav-btn" data-nav="products" title="Products">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>Products</span>
+        </button>
+        <button class="nav-btn" data-nav="reports" title="Reports">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Reports</span>
+        </button>
+        <button class="nav-btn" data-nav="staff" title="Staff">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Staff</span>
+        </button>
+        <button class="nav-btn" data-nav="settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="side-bottom">
+        <div class="shift-card" id="shiftCard"></div>
+        <button class="logout-btn" id="logoutBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Sign out</span>
+        </button>
+        <p class="side-note">MN POS v1.3 &middot; Local data</p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <p class="topbar-eyebrow" id="storeLabel">MN Cafe</p>
+          <h1 id="pageTitle">Point of Sale</h1>
+          <p id="pageSubtitle" class="topbar-sub">Build the order, then charge.</p>
+        </div>
+        <div class="topbar-right">
+          <div class="clock" id="clock"><span class="clock-date">Mon, Jan 1</span><span class="clock-time">00:00</span></div>
+          <button class="icon-btn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          </button>
+          <button class="icon-btn" id="helpBtn" title="Keyboard shortcuts" aria-label="Help">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+          </button>
+          <div class="user-chip" id="userChip"></div>
+        </div>
+      </header>
+
+      <!-- POS -->
+      <section class="view view-pos" id="view-pos" data-view="pos">
+        <div class="pos-layout">
+          <div class="catalog">
+            <div class="catalog-toolbar">
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="productSearch" type="search" placeholder="Search products or scan a barcode…" autocomplete="off" />
+                <kbd>F2</kbd>
+              </div>
+            </div>
+            <div class="chips" id="categoryChips"></div>
+            <div class="product-scroll" id="productScroll">
+              <div class="product-grid" id="productGrid"></div>
+            </div>
+          </div>
+
+          <aside class="cart" id="cartPanel" aria-label="Current order">
+            <div class="cart-head">
+              <div>
+                <h2>Current order</h2>
+                <p id="cartSub">Next receipt #1001</p>
+              </div>
+              <div class="cart-head-actions">
+                <button class="ghost-btn" id="clearCartBtn" type="button">Clear</button>
+                <button class="icon-btn cart-close" id="cartCloseBtn" type="button" aria-label="Close order">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="cart-body" id="cartItems"></div>
+            <div class="cart-foot" id="cartFoot"></div>
+          </aside>
+          <div class="cart-backdrop" id="cartBackdrop"></div>
+        </div>
+
+        <button class="cart-fab" id="cartFab" type="button">
+          <span class="cart-fab-left">
+            <span class="cart-fab-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              <span class="cart-fab-count" id="cartFabCount">0</span>
+            </span>
+            <span class="cart-fab-label">View order</span>
+          </span>
+          <strong class="cart-fab-total" id="cartFabTotal">$0.00</strong>
+        </button>
+      </section>
+
+      <!-- ORDERS -->
+      <section class="view page" id="view-orders" data-view="orders" hidden>
+        <div class="page-inner" id="ordersPage"></div>
+      </section>
+
+      <!-- DAILY OPERATIONS -->
+      <section class="view page" id="view-daily" data-view="daily" hidden>
+        <div class="page-inner" id="dailyPage"></div>
+      </section>
+
+      <!-- ATTENDANCE -->
+      <section class="view page" id="view-attendance" data-view="attendance" hidden>
+        <div class="page-inner" id="attendancePage"></div>
+      </section>
+
+      <!-- PRODUCTS -->
+      <section class="view page" id="view-products" data-view="products" hidden>
+        <div class="page-inner" id="productsPage"></div>
+      </section>
+
+      <!-- REPORTS -->
+      <section class="view page" id="view-reports" data-view="reports" hidden>
+        <div class="page-inner" id="reportsPage"></div>
+      </section>
+
+      <!-- STAFF -->
+      <section class="view page" id="view-staff" data-view="staff" hidden>
+        <div class="page-inner" id="staffPage"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view page" id="view-settings" data-view="settings" hidden>
+        <div class="page-inner" id="settingsPage"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="modalRoot" hidden>
+    <div class="modal-card" id="modalBox" role="dialog" aria-modal="true" aria-label="Dialog"></div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="print-root" id="printRoot"></div>
+
+  <input type="file" id="importFile" accept="application/json,.json" hidden />
+
+  <script src="app.js"></script>
+</body>
+</html>

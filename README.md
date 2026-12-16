@@ -1,1 +1,160 @@
-# MNPOS.github.io
+# MN POS
+
+A modern, offline-first point of sale for your staff. It runs entirely in the browser — no installation, build step or internet connection required.
+
+## Open the app
+
+Double-click one of these files in this folder:
+
+- **`Open POS.bat`** — opens MN POS in your default browser.
+- **`Open POS (App Mode).bat`** — opens a clean app window in Microsoft Edge, without browser tabs or the address bar. If Edge is not installed, it falls back to your default browser.
+
+You can also open `index.html` directly.
+
+Your store data is saved in the browser on this computer. Use the same browser and the same Windows user each day. For the best experience, add the app to your taskbar or desktop shortcut after opening it.
+
+## Demo sign-in
+
+| Role | PIN |
+| --- | --- |
+| Head Manager — Maya Chen | `3333` |
+| Manager — Alex Morgan | `1234` |
+| Cashier — Sam Rivera | `1111` |
+| Cashier — Jordan Lee | `2222` |
+
+Change PINs and add real staff in **Staff** (head manager / manager only). The demo PINs are shown on the sign-in screen until you turn that hint off in **Settings → Demo access**.
+
+## What staff can do
+
+### Point of Sale
+- Tap a product to add it to the order, tap again for another quantity.
+- Products sold in **Small & Large** sizes ask for the size first, then use that size's price. Stock is shared across both sizes.
+- Search by name, category or SKU/barcode, then press **Enter** to add the first match.
+- Choose a category chip to filter the grid. Sold-out products are disabled automatically.
+- Add a percentage or fixed-amount discount.
+- Add an **order note** for special requests, pickup details or anything the kitchen or cashier should see. Notes print on the receipt and appear in sales history.
+- Take **cash**, **card** or **ABA** payment. Cash shows quick-tender buttons, a keypad and exact change; card and ABA are confirmed once the payment is approved.
+- Print or reprint a receipt after checkout.
+- The current order, including its note, survives a page refresh. Signing out clears it.
+
+### Orders
+- Search by order number, staff member, payment method, note or product.
+- Filter by Today, 7 days, 30 days or All.
+- View and reprint any receipt, including its order note.
+- Refund an order (stock is restored automatically). Cashiers need a manager PIN for refunds.
+- Export the filtered list to CSV for spreadsheets, with payment method and note columns.
+
+### Daily operations (everyone on shift)
+- **Cup counts:** at opening, record the number of cups on hand and any new sleeves opened that morning (**1 sleeve = 50 cups**). Add sleeves during the day whenever a new pack is opened.
+- At closing, record the remaining cups. MN POS calculates **Cups Used = (Opening + New Sleeves × 50) − Closing**, shows who opened and closed the shop and when, and locks the day's counts once closing is saved.
+- Before closing, staff can correct a mistyped opening count or add a sleeve; every change is time-stamped in the day's activity log. After closing, only a manager can edit the counts, and each correction is recorded.
+- **Cup count history** lists every recorded day with opening, sleeves, closing, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
+- **Daily checklist:** tasks are grouped into **Opening**, **Shift Handover** and **Closing**. Staff tick tasks off as they finish them, and every tick shows who did it and when. Ticks reset automatically each morning.
+- Staff cannot add, edit, reorder or delete checklist tasks — only managers can.
+
+### Attendance (everyone signs in; head manager / manager reviews)
+- Every staff member gets a **My shift** card. Clock in at the start of a shift and clock out at the end; MN POS records the exact times, hours worked and today's checklist progress.
+- Cashiers have optional scheduled shift hours (**Staff → Edit → Shift start / end**). MN POS uses them to suggest a rating: **On time**, **Late**, **Left early**, **Late & left early** or **Absent**, with a 5-minute grace period.
+- Head managers and managers open **Attendance** to pick any date, review each cashier's clock-in/out and checklist completion, adjust the times if needed, and:
+  - confirm whether the cashier attended their work hours;
+  - confirm whether the daily checklist was completed;
+  - set or override the timeliness rating;
+  - add **praise** or **complaint** notes explaining what the cashier did right or wrong.
+- Each review stores who confirmed it and when. Notes can be deleted by a manager before or after saving.
+- Cashiers see their own ratings, confirmations, shift history and every note written about them on the Attendance page — notes are never shown to other cashiers.
+- Attendance history lists every recorded shift newest first; managers can export the full attendance and notes history to CSV.
+- Clearing sales history keeps attendance; restoring a backup or resetting to the demo store replaces it along with everything else.
+
+### Products (manager)
+- Add and edit products, prices, SKUs, icons and tile colors.
+- Optionally sell a product in **Small & Large** sizes with a separate price for each. The register shows the lower price as “from”, then asks staff to choose a size.
+- Track stock or mark a product as unlimited / made to order. Size products share one stock count across both sizes.
+- Low-stock and sold-out badges appear at the register and in reports.
+- Manage categories. A category can only be deleted once it has no products.
+
+### Reports (manager)
+- Net sales, paid orders, average order and items sold.
+- Revenue chart for today, the last 7 days or the last 30 days.
+- Cash, card and ABA payment mix.
+- Top products and team leaderboard.
+- Low-stock list with a shortcut to the product catalog.
+- Export the selected period to CSV.
+
+### Staff (manager)
+- Add staff, change names, roles, scheduled shift hours and 4-digit PINs.
+- Roles: **Cashier** (POS, Orders, Daily, Attendance), **Manager** (full store access plus attendance review) and **Head Manager** (full store access plus attendance sign-off).
+- Deactivate someone who leaves: they can no longer sign in, but their sales history, attendance and notes stay intact.
+- At least one active head manager or manager account is always required.
+
+### Daily checklist management (manager)
+- Open **Daily → Manage checklist** to add tasks to Opening, Shift Handover or Closing, edit wording, reorder tasks within a phase, or delete tasks staff no longer need.
+- Changes apply to every day going forward; past tick records are kept.
+- Correct or reopen locked cup counts from the day's card or any row in cup history.
+
+### Settings (manager)
+- Store name, address, phone, currency symbol and tax rate.
+- Receipt footer and demo PIN hints.
+- Light or dark theme.
+- Export a full JSON backup, restore a backup, clear sales history, or reset the demo store.
+
+## Roles at a glance
+
+| | Cashier | Manager | Head Manager |
+| --- | --- | --- | --- |
+| Point of Sale | Yes | Yes | Yes |
+| Orders, receipts, CSV export | Yes | Yes | Yes |
+| Daily checklist — tick tasks | Yes | Yes | Yes |
+| Cup counts — opening, sleeves, closing | Yes | Yes | Yes |
+| Attendance — clock in / out, own history and notes | Yes | Yes | Yes |
+| Review cashier attendance, confirm hours & checklist, rate, add notes | — | Yes | Yes |
+| Manage checklist tasks, edit locked cup counts, export cup history & attendance | — | Yes | Yes |
+| Refunds | With manager PIN | Yes | Yes |
+| Products & categories | — | Yes | Yes |
+| Reports | — | Yes | Yes |
+| Staff | — | Yes | Yes |
+| Settings, backups, reset | — | Yes | Yes |
+
+## Data and backups
+
+Everything is stored locally in the browser's `localStorage` under `novapos.v1`; the current cart uses `sessionStorage`.
+
+- **Back up regularly:** Settings → Data & backup → **Export**. This downloads a JSON file with products, staff, orders, settings, the daily checklist, cup-count history, attendance records and manager notes.
+- **Clear sales history** deletes orders and resets receipt numbers, but keeps products, staff, settings, the checklist, cup counts, attendance and notes. **Reset to demo store** erases everything, including cup counts, attendance and notes.
+- **Move to another PC:** export on the old machine, copy the JSON file, open MN POS on the new machine and use **Restore backup**.
+- **Clearing browser data, using a different browser, or using a different Windows user will show a different (or empty) store.** Export a backup before clearing anything.
+- The app works offline, but the browser must allow local storage. If storage is blocked, a warning appears and changes will not survive a refresh.
+- Card and ABA payments are recorded for reporting; MN POS does not process real card or ABA transactions. Use your existing card terminal and ABA app alongside it, then confirm the payment in MN POS once it is received.
+
+## Printing receipts
+
+After a sale, choose **Print receipt**. The browser print dialog opens with a receipt-sized layout. Select your receipt printer (or "Save as PDF") and print. You can reprint any receipt from **Orders** by opening it.
+
+For a smoother setup, set your receipt printer as the default printer and enable "background printing" in the browser's print settings if available.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `F2` | Focus product search |
+| `Enter` in search | Add the first matching product |
+| `Ctrl + Enter` | Charge the current order |
+| `0–9`, `.`, `Backspace` | Enter cash received during payment |
+| `Esc` | Close a dialog or the mobile cart |
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | App layout and markup |
+| `styles.css` | Themes, responsive layout and print styles |
+| `app.js` | Application logic and local data |
+| `Open POS.bat` | Launch in the default browser |
+| `Open POS (App Mode).bat` | Launch in a dedicated Edge app window |
+
+## Quick troubleshooting
+
+- **Nothing happens when I double-click the launcher:** right-click `index.html` → Open with → your browser.
+- **My data disappeared:** check that you are using the same browser and Windows user, and that you did not clear browsing data. Restore your latest backup from Settings.
+- **The app opens but says storage is blocked:** allow local storage / cookies for local files in your browser settings, or use Edge/Chrome.
+- **PIN lost:** a head manager or manager can set a new PIN in Staff. If the only manager PIN is lost, restore a backup or reset the demo store (which erases current data).
+- **Need to start over:** Settings → Reset to demo store restores the original products, demo team and sample orders.

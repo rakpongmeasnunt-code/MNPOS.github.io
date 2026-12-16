@@ -1,0 +1,4953 @@
+'use strict';
+
+/* ============================================================
+   MN POS — application
+   ============================================================ */
+const STORAGE_KEY = 'novapos.v1';
+const CART_KEY = 'novapos.cart.v1';
+const APP_VERSION = '1.3.0';
+const LOW_STOCK = 5;
+const CUPS_PER_SLEEVE = 50;
+const ATTENDANCE_GRACE = 5;
+const ATTENDANCE_RATINGS = [
+  { id: 'on-time', label: 'On time' },
+  { id: 'late', label: 'Late' },
+  { id: 'early', label: 'Left early' },
+  { id: 'late-early', label: 'Late & left early' },
+  { id: 'absent', label: 'Absent' }
+];
+const ATTENDANCE_HISTORY_PAGE = 20;
+const CHECKLIST_PHASES = [
+  { id: 'opening', label: 'Opening', hint: 'Set up the shop and start the day.' },
+  { id: 'handover', label: 'Shift Handover', hint: 'Keep the next shift informed.' },
+  { id: 'closing', label: 'Closing', hint: 'Wrap up, clean and count.' }
+];
+const HISTORY_PAGE = 14;
+const PRODUCT_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#22c55e'];
+const EMOJI_CHOICES = ['☕', '🍵', '🧋', '🥤', '🧊', '🥐', '🧁', '🍪', '🍩', '🍰', '🥯', '🥪', '🥗', '🍕', '🍔', '🍟', '🌮', '🍜', '🍿', '🍫', '🍎', '🍊', '🍋', '💧'];
+const ATTENDANCE_TONES = [
+  { id: 'positive', label: 'Praise' },
+  { id: 'issue', label: 'Complaint' },
+  { id: 'neutral', label: 'Note' }
+];
+const VIEW_META = {
+  pos: { title: 'Point of Sale', subtitle: 'Build the order, then charge.' },
+  orders: { title: 'Orders', subtitle: 'Review, reprint and refund sales.' },
+  daily: { title: 'Daily Operations', subtitle: 'Cup counts and the everyday opening-to-closing routine.' },
+  attendance: { title: 'Attendance', subtitle: 'Cashier clock-ins, checklist sign-off and manager notes.' },
+  products: { title: 'Products', subtitle: 'Manage menu items, prices and stock.' },
+  reports: { title: 'Reports', subtitle: 'See how your store is performing.' },
+  staff: { title: 'Staff', subtitle: 'Team access and roles.' },
+  settings: { title: 'Settings', subtitle: 'Store details, tax, receipts and backups.' }
+};
+const MANAGER_VIEWS = ['pos', 'orders', 'products', 'reports', 'staff', 'settings'];
+
+const ICONS = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6M14 11v6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>',
+  refund: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>',
+  cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>',
+  card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>',
+  aba: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v3M14 21h3M21 21h.01"/></svg>',
+  note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2Z"/><path d="M15 21v-6h6"/><path d="M7 8h8M7 12h5"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42Z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+  arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>',
+  arrowLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
+  backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  package: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M18 12h.01"/></svg>',
+  trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>',
+  cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>',
+  clipboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  userCheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>',
+  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>'
+};
+
+/* ---------- tiny helpers ---------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const uid = (prefix) => prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const hexToRgba = (hex, alpha) => {
+  const h = String(hex || '#6366f1').replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(full, 16);
+  return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
+};
+
+const storage = {
+  available: true,
+  get(key) { try { return localStorage.getItem(key); } catch (e) { this.available = false; return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch (e) { this.available = false; } },
+  remove(key) { try { localStorage.removeItem(key); } catch (e) { this.available = false; } },
+  sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } },
+  sessionSet(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* ignore */ } },
+  sessionRemove(key) { try { sessionStorage.removeItem(key); } catch (e) { /* ignore */ } }
+};
+
+/* ---------- global state ---------- */
+let state = null;
+let session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
+let currentView = 'pos';
+let posQuery = '';
+let posCategory = 'all';
+let ordersState = { range: 'today', search: '' };
+let productsState = { search: '', category: 'all' };
+let reportRange = 'today';
+let loginBuffer = '';
+let loginBusy = false;
+let paymentCtx = null;
+let discountCtx = null;
+let authCtx = null;
+let pendingReceipt = null;
+let lastDataWarning = false;
+let dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+let checklistCtx = { phase: 'opening' };
+let attendanceState = { date: null, showAllHistory: false };
+
+/* ============================================================
+   DEFAULT / DEMO DATA
+   ============================================================ */
+function defaultSettings() {
+  return {
+    storeName: 'MN Cafe',
+    address: '123 High Street\nSpringfield',
+    phone: '(555) 010-2030',
+    currency: '$',
+    taxRate: 8.5,
+    receiptFooter: 'Thank you for visiting!\nSee you again soon.',
+    showDemoHints: true,
+    theme: 'light'
+  };
+}
+
+/* ---------- daily operations helpers ---------- */
+function defaultChecklist() {
+  return [
+    { id: 'chk_open_lights', phase: 'opening', text: 'Unlock the front door and turn on the lights' },
+    { id: 'chk_open_machine', phase: 'opening', text: 'Start the espresso machine and check the grinder' },
+    { id: 'chk_open_display', phase: 'opening', text: 'Check the pastry display and note what to restock' },
+    { id: 'chk_open_counter', phase: 'opening', text: 'Wipe down the counter and seating area' },
+    { id: 'chk_hand_cash', phase: 'handover', text: 'Count the cash drawer and confirm the float' },
+    { id: 'chk_hand_stock', phase: 'handover', text: 'Restock cups, lids, syrups and milk' },
+    { id: 'chk_hand_orders', phase: 'handover', text: 'Brief the next shift on pending orders and notes' },
+    { id: 'chk_close_machine', phase: 'closing', text: 'Backflush the espresso machine and clean the steam wands' },
+    { id: 'chk_close_bins', phase: 'closing', text: 'Empty the bins and wipe the counters' },
+    { id: 'chk_close_equipment', phase: 'closing', text: 'Turn off equipment and check the lights' }
+  ];
+}
+
+function dateKey(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const date = d instanceof Date ? d : new Date(d);
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+}
+function todayKey() { return dateKey(new Date()); }
+function parseDateKey(key) {
+  const parts = String(key || '').split('-').map(Number);
+  return new Date(parts[0] || 1970, (parts[1] || 1) - 1, parts[2] || 1);
+}
+function formatDateKey(key, opts) {
+  const d = parseDateKey(key);
+  const options = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) options.year = 'numeric';
+  return d.toLocaleDateString(undefined, Object.assign(options, opts || {}));
+}
+function localDateOffset(daysAgo) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return d;
+}
+function isoAtOffset(daysAgo, h, m) {
+  const d = localDateOffset(daysAgo);
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+}
+
+function cupMath(cups) {
+  const opening = Math.max(0, Math.floor(Number(cups && cups.opening) || 0));
+  const sleeves = Math.max(0, Math.floor(Number(cups && cups.sleeves) || 0));
+  const fromSleeves = sleeves * CUPS_PER_SLEEVE;
+  const available = opening + fromSleeves;
+  const closed = Boolean(cups) && cups.closing !== null && cups.closing !== undefined && Number.isFinite(Number(cups.closing));
+  const closing = closed ? Math.max(0, Math.floor(Number(cups.closing) || 0)) : null;
+  const used = closed ? available - closing : null;
+  return { opening, sleeves, fromSleeves, available, closed, closing, used };
+}
+
+function addCupLog(cups, text, by, at) {
+  if (!cups || typeof cups !== 'object') return;
+  if (!Array.isArray(cups.log)) cups.log = [];
+  cups.log.push({
+    at: at || new Date().toISOString(),
+    by: by ? { id: String(by.id || ''), name: String(by.name || 'Staff') } : null,
+    text: String(text || '').slice(0, 220)
+  });
+  if (cups.log.length > 60) cups.log = cups.log.slice(-60);
+}
+
+function parseWholeNumber(value) {
+  if (value === null || value === undefined) return null;
+  const str = String(value).trim();
+  if (!str || !/^\d+$/.test(str)) return null;
+  const n = Number(str);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function ensureDailyDay(key) {
+  if (!state.daily || typeof state.daily !== 'object') state.daily = { checklist: defaultChecklist(), days: {} };
+  if (!state.daily.days || typeof state.daily.days !== 'object') state.daily.days = {};
+  let day = state.daily.days[key];
+  if (!day || typeof day !== 'object') {
+    day = { date: key, cups: null, tasks: {} };
+    state.daily.days[key] = day;
+  }
+  if (!day.tasks || typeof day.tasks !== 'object') day.tasks = {};
+  return day;
+}
+
+function seedState() {
+  const settings = defaultSettings();
+  const categories = [
+    { id: 'cat_coffee', name: 'Coffee' },
+    { id: 'cat_tea', name: 'Tea' },
+    { id: 'cat_cold', name: 'Cold Drinks' },
+    { id: 'cat_bakery', name: 'Bakery' },
+    { id: 'cat_food', name: 'Food' },
+    { id: 'cat_snacks', name: 'Snacks' }
+  ];
+  const staff = [
+    { id: 'stf_maya', name: 'Maya Chen', role: 'head', pin: '3333', color: '#0ea5a5', active: true },
+    { id: 'stf_alex', name: 'Alex Morgan', role: 'manager', pin: '1234', color: '#6366f1', active: true },
+    { id: 'stf_sam', name: 'Sam Rivera', role: 'cashier', pin: '1111', color: '#0f9d6e', active: true, shiftStart: '08:00', shiftEnd: '16:00' },
+    { id: 'stf_jordan', name: 'Jordan Lee', role: 'cashier', pin: '2222', color: '#d97706', active: true, shiftStart: '12:00', shiftEnd: '20:00' }
+  ];
+  const P = (id, name, categoryId, price, stock, sku, emoji, color) => ({ id, name, categoryId, price: round2(price), stock, sku, emoji, color });
+  const products = [
+    P('prd_espresso', 'Espresso', 'cat_coffee', 2.50, null, 'COF-01', '☕', '#b45309'),
+    P('prd_americano', 'Americano', 'cat_coffee', 3.00, null, 'COF-02', '☕', '#92400e'),
+    P('prd_latte', 'Latte', 'cat_coffee', 4.20, null, 'COF-03', '🥛', '#d97706'),
+    P('prd_cappuccino', 'Cappuccino', 'cat_coffee', 4.00, null, 'COF-04', '☕', '#a16207'),
+    P('prd_mocha', 'Mocha', 'cat_coffee', 4.75, null, 'COF-05', '🍫', '#78350f'),
+    P('prd_icedcoffee', 'Iced Coffee', 'cat_coffee', 4.50, null, 'COF-06', '🧊', '#0e7490'),
+    P('prd_greentea', 'Green Tea', 'cat_tea', 3.00, null, 'TEA-01', '🍵', '#16a34a'),
+    P('prd_chai', 'Chai Latte', 'cat_tea', 4.25, null, 'TEA-02', '🫖', '#c2410c'),
+    P('prd_lemontea', 'Iced Lemon Tea', 'cat_tea', 3.75, 40, 'TEA-03', '🍋', '#ca8a04'),
+    P('prd_matcha', 'Matcha Latte', 'cat_tea', 5.00, null, 'TEA-04', '🍵', '#4d7c0f'),
+    P('prd_cola', 'Cola', 'cat_cold', 2.50, 60, 'CLD-01', '🥤', '#dc2626'),
+    P('prd_sparkling', 'Sparkling Water', 'cat_cold', 2.00, 48, 'CLD-02', '💧', '#0891b2'),
+    P('prd_orangejuice', 'Orange Juice', 'cat_cold', 3.50, 30, 'CLD-03', '🍊', '#f59e0b'),
+    P('prd_croissant', 'Butter Croissant', 'cat_bakery', 3.25, 18, 'BAK-01', '🥐', '#d97706'),
+    P('prd_muffin', 'Chocolate Muffin', 'cat_bakery', 3.50, 12, 'BAK-02', '🧁', '#7c3aed'),
+    P('prd_cinnamon', 'Cinnamon Roll', 'cat_bakery', 3.75, 10, 'BAK-03', '🥮', '#b45309'),
+    P('prd_bagel', 'Plain Bagel', 'cat_bakery', 2.75, 20, 'BAK-04', '🥯', '#a16207'),
+    P('prd_club', 'Club Sandwich', 'cat_food', 7.50, 15, 'FOD-01', '🥪', '#0f9d6e'),
+    P('prd_caesar', 'Caesar Salad', 'cat_food', 8.00, 10, 'FOD-02', '🥗', '#22c55e'),
+    P('prd_pizza', 'Margherita Pizza', 'cat_food', 9.50, 8, 'FOD-03', '🍕', '#ef4444'),
+    P('prd_burger', 'Beef Burger', 'cat_food', 10.00, 9, 'FOD-04', '🍔', '#b45309'),
+    P('prd_chips', 'Potato Chips', 'cat_snacks', 2.00, 35, 'SNK-01', '🍟', '#eab308'),
+    P('prd_chocolate', 'Chocolate Bar', 'cat_snacks', 2.25, 50, 'SNK-02', '🍫', '#78350f'),
+    P('prd_cookies', 'Cookies', 'cat_snacks', 2.50, 25, 'SNK-03', '🍪', '#d97706'),
+    P('prd_popcorn', 'Popcorn', 'cat_snacks', 3.00, 22, 'SNK-04', '🍿', '#ca8a04')
+  ];
+  const staffById = Object.fromEntries(staff.map((s) => [s.id, s]));
+  const productById = Object.fromEntries(products.map((p) => [p.id, p]));
+  const specs = [
+    { mins: 45, staffId: 'stf_sam', method: 'card', items: [['prd_latte', 1], ['prd_croissant', 1]] },
+    { mins: 130, staffId: 'stf_jordan', method: 'cash', items: [['prd_club', 1], ['prd_cola', 1]] },
+    { mins: 215, staffId: 'stf_alex', method: 'card', items: [['prd_cappuccino', 2], ['prd_muffin', 1]] },
+    { mins: 1540, staffId: 'stf_sam', method: 'cash', items: [['prd_pizza', 1], ['prd_sparkling', 2]] },
+    { mins: 1685, staffId: 'stf_jordan', method: 'card', items: [['prd_americano', 1], ['prd_bagel', 1]] },
+    { mins: 3010, staffId: 'stf_alex', method: 'card', items: [['prd_mocha', 1], ['prd_cookies', 1]] },
+    { mins: 4475, staffId: 'stf_sam', method: 'cash', items: [['prd_chai', 2], ['prd_cinnamon', 2]] },
+    { mins: 5870, staffId: 'stf_jordan', method: 'card', items: [['prd_burger', 1], ['prd_chips', 1], ['prd_cola', 1]] },
+    { mins: 7310, staffId: 'stf_alex', method: 'cash', items: [['prd_latte', 1], ['prd_lemontea', 1]] },
+    { mins: 8740, staffId: 'stf_sam', method: 'card', items: [['prd_caesar', 1], ['prd_orangejuice', 1]] },
+    { mins: 8960, staffId: 'stf_jordan', method: 'cash', items: [['prd_espresso', 2], ['prd_croissant', 2]] }
+  ];
+  const now = Date.now();
+  const orders = specs.map((spec) => {
+    const createdAt = new Date(now - spec.mins * 60000).toISOString();
+    const items = spec.items.map(([pid, qty]) => {
+      const p = productById[pid];
+      return { productId: p.id, name: p.name, emoji: p.emoji, price: p.price, qty, color: p.color };
+    });
+    const subtotal = round2(items.reduce((sum, i) => sum + i.price * i.qty, 0));
+    const tax = round2(subtotal * settings.taxRate / 100);
+    const total = round2(subtotal + tax);
+    const tendered = spec.method === 'cash' ? Math.ceil(total / 5) * 5 : undefined;
+    const staffMember = staffById[spec.staffId];
+    return {
+      id: 'ord_seed_' + spec.mins,
+      number: 0,
+      createdAt,
+      items,
+      subtotal,
+      discount: null,
+      discountAmount: 0,
+      taxRate: settings.taxRate,
+      tax,
+      total,
+      currency: settings.currency,
+      payment: spec.method === 'cash'
+        ? { method: 'cash', tendered, change: round2(tendered - total) }
+        : { method: 'card' },
+      staff: { id: staffMember.id, name: staffMember.name },
+      store: { name: settings.storeName, address: settings.address, phone: settings.phone, footer: settings.receiptFooter },
+      refunded: false,
+      refundedAt: null
+    };
+  }).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  orders.forEach((o, i) => { o.number = 1001 + i; });
+
+  const daily = { checklist: defaultChecklist(), days: {} };
+  const person = (s) => ({ id: s.id, name: s.name });
+  const sampleDays = [
+    { offset: 2, opening: 140, sleeves: 1, closing: 72, opener: staffById.stf_sam, closer: staffById.stf_jordan },
+    { offset: 1, opening: 180, sleeves: 2, closing: 96, opener: staffById.stf_sam, closer: staffById.stf_jordan }
+  ];
+  sampleDays.forEach((sample) => {
+    const key = dateKey(localDateOffset(sample.offset));
+    const openAt = isoAtOffset(sample.offset, 7, 5);
+    const closeAt = isoAtOffset(sample.offset, 21, 10);
+    const cups = {
+      opening: sample.opening,
+      sleeves: sample.sleeves,
+      closing: sample.closing,
+      openingBy: person(sample.opener),
+      openingAt: openAt,
+      closingBy: person(sample.closer),
+      closingAt: closeAt,
+      editedBy: null,
+      editedAt: null,
+      log: []
+    };
+    const sampleMath = cupMath(cups);
+    addCupLog(cups, 'Recorded opening count: ' + sample.opening + ' cups · ' + sample.sleeves + ' new sleeve' + (sample.sleeves === 1 ? '' : 's') + ' (+' + sampleMath.fromSleeves + ' cups)', sample.opener, openAt);
+    addCupLog(cups, 'Recorded closing count: ' + sample.closing + ' cups — ' + sampleMath.used + ' cups used', sample.closer, closeAt);
+    const tasks = {};
+    daily.checklist.forEach((task, index) => {
+      if (task.phase === 'opening') tasks[task.id] = { at: isoAtOffset(sample.offset, 7, 15 + index), by: person(sample.opener) };
+      else if (task.phase === 'handover') tasks[task.id] = { at: isoAtOffset(sample.offset, 14, 5 + index), by: person(sample.opener) };
+      else tasks[task.id] = { at: isoAtOffset(sample.offset, 21, Math.max(0, 2 + index - 8)), by: person(sample.closer) };
+    });
+    daily.days[key] = { date: key, cups, tasks };
+  });
+
+  const attendance = { days: {} };
+  const seedAttendance = (offset, member, inH, inM, outH, outM, rating, attendanceConfirmed, checklistConfirmed, noteText, tone) => {
+    const key = dateKey(localDateOffset(offset));
+    if (!attendance.days[key]) attendance.days[key] = {};
+    const confirmedAt = isoAtOffset(offset, 22, 5);
+    attendance.days[key][member.id] = {
+      clockIn: isoAtOffset(offset, inH, inM),
+      clockOut: isoAtOffset(offset, outH, outM),
+      rating,
+      attendanceConfirmed,
+      checklistConfirmed,
+      confirmedBy: attendanceConfirmed || checklistConfirmed ? person(staffById.stf_maya) : null,
+      confirmedAt: attendanceConfirmed || checklistConfirmed ? confirmedAt : null,
+      notes: noteText ? [{ id: uid('note'), text: noteText, tone, by: person(staffById.stf_maya), at: confirmedAt }] : []
+    };
+  };
+  seedAttendance(2, staffById.stf_sam, 7, 56, 16, 3, 'on-time', true, true, 'Opened right on time and every opening task was ticked before 8am.', 'positive');
+  seedAttendance(2, staffById.stf_jordan, 12, 17, 20, 5, 'late', true, false, 'Clocked in 17 minutes late, so the handover cashier had to stay back.', 'issue');
+  seedAttendance(1, staffById.stf_sam, 7, 59, 16, 2, 'on-time', true, true, 'Smooth handover and the till was counted correctly.', 'positive');
+  seedAttendance(1, staffById.stf_jordan, 12, 1, 19, 32, 'early', true, true, 'Left 28 minutes before the end of shift — finish closing tasks first.', 'issue');
+
+  return {
+    app: 'mn-pos',
+    version: 1,
+    createdAt: new Date().toISOString(),
+    settings,
+    staff,
+    categories,
+    products,
+    orders,
+    daily,
+    attendance,
+    counters: { nextOrder: 1001 + orders.length }
+  };
+}
+
+function normalizeProduct(product) {
+  if (!product || typeof product !== 'object') return product;
+  const normalized = { ...product };
+  const variants = [];
+  if (Array.isArray(product.variants) && product.variants.length >= 2) {
+    const used = new Set();
+    for (const [index, raw] of product.variants.slice(0, 2).entries()) {
+      if (!raw || typeof raw !== 'object') continue;
+      const label = String(raw.label || raw.name || '').trim().slice(0, 20);
+      const value = Number(raw.price);
+      if (!label || !Number.isFinite(value) || value < 0) continue;
+      let id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (!id) id = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'size-' + (index + 1);
+      while (used.has(id)) id += '-' + (index + 1);
+      used.add(id);
+      variants.push({ id, label, price: round2(value) });
+    }
+  }
+  if (variants.length === 2) {
+    normalized.variants = variants;
+    normalized.price = Math.min(variants[0].price, variants[1].price);
+  } else {
+    delete normalized.variants;
+    normalized.price = round2(Math.max(0, Number(normalized.price) || 0));
+  }
+  return normalized;
+}
+
+function dailyCleanPerson(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = String(raw.name || '').trim().slice(0, 60);
+  if (!name) return null;
+  return { id: String(raw.id || ''), name };
+}
+function dailyCleanIso(raw) {
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+function normalizeChecklistItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = String(raw.text || '').trim().slice(0, 90);
+  if (!text) return null;
+  const phase = CHECKLIST_PHASES.some((p) => p.id === raw.phase) ? raw.phase : 'opening';
+  const id = String(raw.id || '').trim().slice(0, 60) || uid('chk');
+  return { id, phase, text };
+}
+function normalizeCups(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const opening = parseWholeNumber(raw.opening);
+  if (opening === null) return null;
+  const closing = parseWholeNumber(raw.closing);
+  const log = Array.isArray(raw.log) ? raw.log.map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const text = String(entry.text || '').trim().slice(0, 220);
+    if (!text) return null;
+    return { at: dailyCleanIso(entry.at), by: dailyCleanPerson(entry.by), text };
+  }).filter(Boolean).slice(-60) : [];
+  return {
+    opening,
+    sleeves: parseWholeNumber(raw.sleeves) || 0,
+    closing,
+    openingBy: dailyCleanPerson(raw.openingBy),
+    openingAt: dailyCleanIso(raw.openingAt),
+    closingBy: closing !== null ? dailyCleanPerson(raw.closingBy) : null,
+    closingAt: closing !== null ? dailyCleanIso(raw.closingAt) : null,
+    editedBy: dailyCleanPerson(raw.editedBy),
+    editedAt: dailyCleanIso(raw.editedAt),
+    log
+  };
+}
+function normalizeDaily(raw) {
+  let checklist;
+  if (raw && Array.isArray(raw.checklist)) {
+    checklist = raw.checklist.map(normalizeChecklistItem).filter(Boolean);
+  } else {
+    checklist = defaultChecklist();
+  }
+  const usedIds = new Set();
+  checklist.forEach((item) => {
+    while (usedIds.has(item.id)) item.id = uid('chk');
+    usedIds.add(item.id);
+  });
+  const days = {};
+  const rawDays = raw && raw.days && typeof raw.days === 'object' ? raw.days : {};
+  Object.keys(rawDays).forEach((key) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+    const day = rawDays[key];
+    if (!day || typeof day !== 'object') return;
+    const cups = normalizeCups(day.cups);
+    const tasks = {};
+    if (day.tasks && typeof day.tasks === 'object') {
+      Object.keys(day.tasks).forEach((taskId) => {
+        const entry = day.tasks[taskId];
+        if (!entry || typeof entry !== 'object') return;
+        tasks[String(taskId)] = { at: dailyCleanIso(entry.at), by: dailyCleanPerson(entry.by) };
+      });
+    }
+    if (cups || Object.keys(tasks).length) days[key] = { date: key, cups, tasks };
+  });
+  return { checklist, days };
+}
+
+function cleanTimeHHMM(value) {
+  const str = String(value || '').trim();
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(str) ? str : '';
+}
+function normalizeStaffMember(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim().slice(0, 60) || uid('stf');
+  const name = String(raw.name || '').trim().slice(0, 50) || 'Staff member';
+  const role = raw.role === 'head' || raw.role === 'manager' ? raw.role : 'cashier';
+  const pinRaw = String(raw.pin || '').trim();
+  const pin = /^\d{4}$/.test(pinRaw) ? pinRaw : '0000';
+  const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : PRODUCT_COLORS[0];
+  const member = { ...raw, id, name, role, pin, color, active: raw.active !== false };
+  const shiftStart = cleanTimeHHMM(raw.shiftStart);
+  const shiftEnd = cleanTimeHHMM(raw.shiftEnd);
+  if (shiftStart) member.shiftStart = shiftStart; else delete member.shiftStart;
+  if (shiftEnd) member.shiftEnd = shiftEnd; else delete member.shiftEnd;
+  return member;
+}
+function normalizeAttendanceNote(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = String(raw.text || '').trim().slice(0, 240);
+  if (!text) return null;
+  const tone = ATTENDANCE_TONES.some((t) => t.id === raw.tone) ? raw.tone : 'neutral';
+  return {
+    id: String(raw.id || '').trim().slice(0, 60) || uid('note'),
+    text,
+    tone,
+    by: dailyCleanPerson(raw.by),
+    at: dailyCleanIso(raw.at)
+  };
+}
+function normalizeAttendanceEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rating = ATTENDANCE_RATINGS.some((r) => r.id === raw.rating) ? raw.rating : null;
+  const notes = Array.isArray(raw.notes) ? raw.notes.map(normalizeAttendanceNote).filter(Boolean).slice(-30) : [];
+  const attendanceConfirmed = raw.attendanceConfirmed === true;
+  const checklistConfirmed = raw.checklistConfirmed === true;
+  const confirmedBy = dailyCleanPerson(raw.confirmedBy);
+  const confirmedAt = dailyCleanIso(raw.confirmedAt);
+  return {
+    clockIn: dailyCleanIso(raw.clockIn),
+    clockOut: dailyCleanIso(raw.clockOut),
+    rating,
+    attendanceConfirmed,
+    checklistConfirmed,
+    confirmedBy: attendanceConfirmed || checklistConfirmed ? confirmedBy : null,
+    confirmedAt: attendanceConfirmed || checklistConfirmed ? confirmedAt : null,
+    notes
+  };
+}
+function normalizeAttendance(raw) {
+  const days = {};
+  const rawDays = raw && raw.days && typeof raw.days === 'object' ? raw.days : {};
+  Object.keys(rawDays).forEach((key) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+    const day = rawDays[key];
+    if (!day || typeof day !== 'object') return;
+    const entries = {};
+    Object.keys(day).forEach((staffId) => {
+      const entry = normalizeAttendanceEntry(day[staffId]);
+      if (!entry) return;
+      if (entry.clockIn || entry.clockOut || entry.rating || entry.attendanceConfirmed || entry.checklistConfirmed || entry.notes.length) {
+        entries[String(staffId).slice(0, 60)] = entry;
+      }
+    });
+    if (Object.keys(entries).length) days[key] = entries;
+  });
+  return { days };
+}
+
+function normalizeState(raw) {
+  const fallback = seedState();
+  if (!raw || typeof raw !== 'object') return fallback;
+  const data = {
+    ...fallback,
+    ...raw,
+    settings: { ...fallback.settings, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) },
+    counters: { ...fallback.counters, ...(raw.counters && typeof raw.counters === 'object' ? raw.counters : {}) }
+  };
+  data.staff = Array.isArray(raw.staff) ? raw.staff.map(normalizeStaffMember).filter(Boolean) : fallback.staff;
+  data.categories = Array.isArray(raw.categories) ? raw.categories : fallback.categories;
+  data.products = Array.isArray(raw.products) ? raw.products.map(normalizeProduct) : fallback.products;
+  data.orders = Array.isArray(raw.orders) ? raw.orders : fallback.orders;
+  data.daily = normalizeDaily(raw.daily);
+  data.attendance = normalizeAttendance(raw.attendance);
+  const maxNo = data.orders.reduce((max, o) => Math.max(max, Number(o.number) || 0), 0);
+  data.counters.nextOrder = Math.max(Number(data.counters.nextOrder) || 1001, maxNo + 1);
+  data.settings.taxRate = clamp(Number(data.settings.taxRate) || 0, 0, 100);
+  data.settings.currency = String(data.settings.currency || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
+  data.settings.theme = data.settings.theme === 'dark' ? 'dark' : 'light';
+  if (data.settings.storeName === 'Nova Cafe') data.settings.storeName = 'MN Cafe';
+  return data;
+}
+
+function loadState() {
+  const raw = storage.get(STORAGE_KEY);
+  if (!raw) {
+    const seeded = seedState();
+    persistState(seeded);
+    return seeded;
+  }
+  try {
+    return normalizeState(JSON.parse(raw));
+  } catch (err) {
+    console.error('MN POS: could not read saved data', err);
+    lastDataWarning = true;
+    const seeded = seedState();
+    persistState(seeded);
+    return seeded;
+  }
+}
+
+function persistState(target) {
+  storage.set(STORAGE_KEY, JSON.stringify(target || state));
+}
+
+function currentStaff() { return session.staff; }
+function isManagerRole(role) { return role === 'manager' || role === 'head'; }
+function isHeadManager() { return Boolean(session.staff && session.staff.role === 'head'); }
+function isManager() { return Boolean(session.staff && isManagerRole(session.staff.role)); }
+function roleLabel(role) { return role === 'head' ? 'Head Manager' : role === 'manager' ? 'Manager' : 'Cashier'; }
+function canAccess(view) { return isManager() || !MANAGER_VIEWS.includes(view) || view === 'orders' || view === 'pos'; }
+
+function getProduct(id) { return state.products.find((p) => p.id === id); }
+function categoryName(id) { return (state.categories.find((c) => c.id === id) || {}).name || 'Uncategorized'; }
+function getStaff(id) { return state.staff.find((s) => s.id === id); }
+function nextOrderNumber() { return Number(state.counters.nextOrder) || 1001; }
+
+function productVariants(product) {
+  if (!product || !Array.isArray(product.variants)) return [];
+  return product.variants.filter((variant) => variant && typeof variant === 'object' &&
+    String(variant.label || '').trim() && Number.isFinite(Number(variant.price)));
+}
+function productHasSizes(product) { return productVariants(product).length === 2; }
+function productVariant(product, variantId) {
+  return productVariants(product).find((variant) => variant.id === variantId) || null;
+}
+function cartLineKey(productId, variantId) {
+  return String(productId) + (variantId ? '|' + String(variantId) : '');
+}
+function cartLineVariant(item) {
+  const p = getProduct(item.productId);
+  return p ? productVariant(p, item.variantId) : null;
+}
+function cartLinePrice(item) {
+  const p = getProduct(item.productId);
+  if (!p) return 0;
+  const variant = productVariant(p, item.variantId);
+  return variant ? Number(variant.price) : Number(p.price) || 0;
+}
+function cartLineName(item) {
+  const p = getProduct(item.productId);
+  if (!p) return '';
+  const variant = productVariant(p, item.variantId);
+  return p.name + (variant ? ' (' + variant.label + ')' : '');
+}
+function orderItemLabel(item) {
+  return String(item.name || '') + (item.variantLabel ? ' (' + item.variantLabel + ')' : '');
+}
+function productQtyInCart(productId) {
+  return session.cart.filter((item) => item.productId === productId).reduce((sum, item) => sum + item.qty, 0);
+}
+function cartStockRequirements() {
+  const required = new Map();
+  session.cart.forEach((item) => required.set(item.productId, (required.get(item.productId) || 0) + item.qty));
+  return required;
+}
+
+/* ============================================================
+   FORMATTING
+   ============================================================ */
+function money(value, symbol) {
+  const cur = symbol === undefined ? (state.settings.currency || '$') : symbol;
+  const n = Number(value) || 0;
+  const sign = n < 0 ? '-' : '';
+  const formatted = Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return sign + cur + formatted;
+}
+function formatTime(iso) {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+function formatDate(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+function formatDateTime(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + formatTime(iso);
+}
+function paymentLabel(method) {
+  return method === 'aba' ? 'ABA' : method === 'cash' ? 'Cash' : 'Card';
+}
+function paymentIcon(method) {
+  return method === 'aba' ? ICONS.aba : method === 'cash' ? ICONS.cash : ICONS.card;
+}
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+function rangeStart(range) {
+  const d = startOfToday();
+  if (range === '7d') d.setDate(d.getDate() - 6);
+  else if (range === '30d') d.setDate(d.getDate() - 29);
+  return d;
+}
+function shiftDuration() {
+  if (!session.shiftStart) return '';
+  const mins = Math.max(0, Math.floor((Date.now() - session.shiftStart) / 60000));
+  if (mins < 60) return mins + 'm on shift';
+  return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm on shift';
+}
+function toLocalDateInput(iso) {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+
+/* ============================================================
+   TOASTS / MODALS (shared)
+   ============================================================ */
+function toast(message, type = 'success') {
+  const root = $('#toasts');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = 'toast toast-' + type;
+  el.innerHTML = (type === 'error' ? ICONS.alert : type === 'info' ? ICONS.receipt : ICONS.check) + '<span>' + esc(message) + '</span>';
+  while (root.children.length >= 3) root.firstElementChild.remove();
+  root.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 220);
+  }, 2600);
+}
+
+function openModal(html, className = '') {
+  const root = $('#modalRoot');
+  const box = $('#modalBox');
+  box.className = 'modal-card ' + className;
+  box.innerHTML = html;
+  root.hidden = false;
+  document.body.style.overflow = 'hidden';
+  const focusTarget = box.querySelector('[autofocus]') || box.querySelector('input, select, button, textarea');
+  setTimeout(() => focusTarget && focusTarget.focus({ preventScroll: true }), 60);
+}
+function closeModal() {
+  const root = $('#modalRoot');
+  if (!root || root.hidden) return;
+  root.hidden = true;
+  $('#modalBox').innerHTML = '';
+  document.body.style.overflow = '';
+  authCtx = null;
+  discountCtx = null;
+  paymentCtx = null;
+  if (currentView === 'pos') closeCart(true);
+}
+function modalShell(title, body, foot, opts = {}) {
+  const subtitle = opts.subtitle ? `<p>${esc(opts.subtitle)}</p>` : '';
+  const closeBtn = opts.closable === false ? '' : `<button class="modal-close" data-action="close-modal" aria-label="Close">${ICONS.close}</button>`;
+  return `<div class="modal-head"><div><h2>${esc(title)}</h2>${subtitle}</div>${closeBtn}</div>${body}${foot || ''}`;
+}
+function confirmDialog({ title, message, confirmText = 'Confirm', danger = true, onConfirm, icon }) {
+  openModal(modalShell(
+    'Please confirm',
+    `<div class="modal-body">
+      <div class="confirm-icon ${danger ? '' : 'neutral'}">${icon || ICONS.alert}</div>
+      <h3 class="confirm-title">${esc(title)}</h3>
+      <p class="confirm-text">${message}</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirmModalBtn">${esc(confirmText)}</button>
+    </div>`
+  ), 'modal-sm');
+  $('#confirmModalBtn').onclick = () => { closeModal(); if (typeof onConfirm === 'function') onConfirm(); };
+}
+
+/* ============================================================
+   THEME / CLOCK / SHELL
+   ============================================================ */
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+  const btn = $('#themeBtn');
+  if (btn) btn.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
+}
+function toggleTheme() {
+  const next = state.settings.theme === 'dark' ? 'light' : 'dark';
+  state.settings.theme = next;
+  persistState();
+  applyTheme(next);
+  const radio = document.querySelector(`input[name="theme"][value="${next}"]`);
+  if (radio) radio.checked = true;
+}
+
+function tickClock() {
+  const now = new Date();
+  const dateEl = $('.clock-date');
+  const timeEl = $('.clock-time');
+  if (dateEl) dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  if (timeEl) timeEl.textContent = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (session.staff) renderShiftCard();
+}
+
+function renderLogin() {
+  const store = state.settings.storeName || 'My Store';
+  $('#loginStoreName').textContent = store;
+  $('#loginStoreBadge').textContent = initials(store).slice(0, 1) || 'N';
+  $('#demoHint').hidden = !state.settings.showDemoHints;
+  document.title = 'Sign in · ' + store;
+  applyTheme(state.settings.theme);
+  updatePinDots();
+}
+
+function updatePinDots() {
+  $$('#pinDots span').forEach((dot, i) => dot.classList.toggle('filled', i < loginBuffer.length));
+}
+
+function handleLoginKey(key) {
+  if (loginBusy || !$('#loginScreen') || $('#loginScreen').hidden) return;
+  const err = $('#pinError');
+  if (key === 'clear') loginBuffer = '';
+  else if (key === 'back') loginBuffer = loginBuffer.slice(0, -1);
+  else if (/^\d$/.test(key) && loginBuffer.length < 4) loginBuffer += key;
+  err.textContent = '';
+  updatePinDots();
+  if (loginBuffer.length === 4) setTimeout(attemptLogin, 120);
+}
+
+function attemptLogin() {
+  if (loginBusy) return;
+  const staff = state.staff.find((s) => s.active !== false && String(s.pin) === loginBuffer);
+  const card = document.querySelector('.login-card');
+  if (!staff) {
+    $('#pinError').textContent = 'Incorrect PIN. Please try again.';
+    if (card) { card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
+    loginBuffer = '';
+    updatePinDots();
+    return;
+  }
+  loginBusy = true;
+  startSession(staff);
+  loginBusy = false;
+}
+
+function startSession(staff) {
+  session.staff = staff;
+  session.shiftStart = Date.now();
+  session.discount = null;
+  dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+  checklistCtx.phase = 'opening';
+  attendanceState = { date: todayKey(), showAllHistory: false };
+  restoreCartSession(staff);
+  loginBuffer = '';
+  updatePinDots();
+  $('#pinError').textContent = '';
+  $('#loginScreen').hidden = true;
+  $('#app').hidden = false;
+  document.title = (state.settings.storeName || 'Store') + ' · MN POS';
+  renderShell();
+  navigate('pos');
+  tickClock();
+  toast('Welcome back, ' + staff.name.split(' ')[0] + '!', 'info');
+  if (session.cart.length) toast('Current order restored', 'info');
+}
+
+function requestLogout() {
+  if (!session.cart.length) { doLogout(); return; }
+  confirmDialog({
+    title: 'Sign out and clear this order?',
+    message: 'The current cart has <b>' + cartCount() + '</b> item(s). Signing out will clear it.',
+    confirmText: 'Sign out',
+    onConfirm: doLogout
+  });
+}
+
+function doLogout() {
+  closeModal();
+  closeCart(true);
+  session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
+  dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+  attendanceState = { date: null, showAllHistory: false };
+  storage.sessionRemove(CART_KEY);
+  loginBuffer = '';
+  updatePinDots();
+  $('#pinError').textContent = '';
+  $('#app').hidden = true;
+  $('#loginScreen').hidden = false;
+  renderLogin();
+  toast('Signed out', 'info');
+}
+
+function renderShell() {
+  if (!session.staff) return;
+  const staff = session.staff;
+  $('#storeLabel').textContent = state.settings.storeName || 'My Store';
+  $('#userChip').innerHTML = `<span class="avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span><span class="user-meta"><strong>${esc(staff.name)}</strong><span>${esc(roleLabel(staff.role))}</span></span>`;
+  renderShiftCard();
+  $$('#nav .nav-btn').forEach((btn) => {
+    const view = btn.dataset.nav;
+    btn.hidden = !canAccess(view);
+  });
+}
+
+function renderShiftCard() {
+  if (!session.staff) return;
+  const staff = session.staff;
+  $('#shiftCard').innerHTML = `
+    <span class="shift-avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span>
+    <div class="shift-info">
+      <div class="shift-name">${esc(staff.name)}</div>
+      <div class="shift-role">${esc(roleLabel(staff.role))} &middot; ${esc(shiftDuration())}</div>
+      <span class="shift-live">On shift</span>
+    </div>`;
+}
+
+function navigate(view) {
+  if (!session.staff) return;
+  if (!canAccess(view)) { toast('Your role does not have access to that page.', 'error'); return; }
+  currentView = view;
+  $$('.view').forEach((el) => { el.hidden = el.dataset.view !== view; });
+  $$('#nav .nav-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.nav === view));
+  const meta = VIEW_META[view] || VIEW_META.pos;
+  $('#pageTitle').textContent = meta.title;
+  $('#pageSubtitle').textContent = meta.subtitle;
+  $('#storeLabel').textContent = state.settings.storeName || 'My Store';
+  closeCart(true);
+  if (view === 'daily') {
+    dailyState.editingOpening = false;
+    dailyState.drafts = { opening: null, sleeves: null, closing: null };
+  }
+  if (view === 'attendance') attendanceState.date = todayKey();
+  const viewEl = $('#view-' + view);
+  if (viewEl) viewEl.scrollTop = 0;
+  if (view === 'pos') renderPOS();
+  else if (view === 'orders') renderOrdersPage();
+  else if (view === 'daily') renderDailyPage();
+  else if (view === 'attendance') renderAttendancePage();
+  else if (view === 'products') renderProductsPage();
+  else if (view === 'reports') renderReportsPage();
+  else if (view === 'staff') renderStaffPage();
+  else if (view === 'settings') renderSettingsPage();
+}
+
+/* ============================================================
+   SESSION CART (survives refresh)
+   ============================================================ */
+function saveCartSession() {
+  if (!session.staff) return;
+  storage.sessionSet(CART_KEY, JSON.stringify({
+    staffId: session.staff.id,
+    cart: session.cart,
+    discount: session.discount,
+    note: session.note
+  }));
+}
+function restoreCartSession(staff) {
+  const raw = storage.sessionGet(CART_KEY);
+  session.cart = [];
+  session.note = '';
+  if (!raw) return;
+  try {
+    const data = JSON.parse(raw);
+    if (data.staffId !== staff.id || !Array.isArray(data.cart)) return;
+    session.cart = data.cart.flatMap((item) => {
+      const p = getProduct(item.productId);
+      if (!p || !(Number(item.qty) > 0)) return [];
+      let variantId = null;
+      if (productHasSizes(p)) {
+        const variant = productVariant(p, item.variantId);
+        if (!variant) return [];
+        variantId = variant.id;
+      }
+      return [{ productId: item.productId, variantId, qty: clamp(Math.floor(Number(item.qty) || 1), 1, 99) }];
+    });
+    session.discount = data.discount && typeof data.discount === 'object' ? data.discount : null;
+    session.note = typeof data.note === 'string' ? data.note.slice(0, 200) : '';
+  } catch (e) {
+    session.cart = [];
+    session.note = '';
+  }
+}
+
+/* ============================================================
+   EVENT WIRING
+   ============================================================ */
+function bindEvents() {
+  document.addEventListener('click', handleDocumentClick);
+  document.addEventListener('submit', handleDocumentSubmit);
+  document.addEventListener('input', handleDocumentInput);
+  document.addEventListener('change', handleDocumentChange);
+
+  $('#loginKeypad').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-key]');
+    if (btn) handleLoginKey(btn.dataset.key);
+  });
+  $('#logoutBtn').addEventListener('click', requestLogout);
+  $('#themeBtn').addEventListener('click', toggleTheme);
+  $('#helpBtn').addEventListener('click', openHelp);
+  $('#productSearch').addEventListener('input', (e) => {
+    posQuery = e.target.value;
+    renderCategoryChips();
+    renderProductGrid();
+  });
+  $('#productSearch').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSearchEnter();
+    }
+    if (e.key === 'Escape') {
+      e.target.value = '';
+      posQuery = '';
+      renderCategoryChips();
+      renderProductGrid();
+    }
+  });
+  $('#clearCartBtn').addEventListener('click', requestClearCart);
+  $('#cartCloseBtn').addEventListener('click', () => closeCart());
+  $('#cartFab').addEventListener('click', openCart);
+  $('#cartBackdrop').addEventListener('click', () => closeCart());
+  $('#importFile').addEventListener('change', handleImportFile);
+  document.addEventListener('keydown', handleKeydown);
+  $('#modalRoot').addEventListener('mousedown', (e) => {
+    if (e.target === $('#modalRoot')) closeModal();
+  });
+}
+
+function handleKeydown(e) {
+  const loginVisible = !$('#loginScreen').hidden;
+  if (loginVisible) {
+    if (/^\d$/.test(e.key)) { e.preventDefault(); handleLoginKey(e.key); }
+    else if (e.key === 'Backspace') { e.preventDefault(); handleLoginKey('back'); }
+    else if (e.key === 'Escape') { e.preventDefault(); handleLoginKey('clear'); }
+    return;
+  }
+  const modalOpen = !$('#modalRoot').hidden;
+  if (e.key === 'Escape') {
+    if (modalOpen) { closeModal(); return; }
+    if (document.body.classList.contains('cart-open')) { closeCart(); return; }
+  }
+  if (e.key === 'F2' && currentView === 'pos' && !modalOpen) {
+    e.preventDefault();
+    $('#productSearch').focus();
+    $('#productSearch').select();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && currentView === 'pos' && !modalOpen) {
+    e.preventDefault();
+    if (session.cart.length) openPayment();
+  }
+  if (modalOpen && paymentCtx && paymentCtx.method === 'cash' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (/^\d$/.test(e.key) || e.key === '.' || e.key === 'Backspace') {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea') {
+        e.preventDefault();
+        pressTender(e.key === 'Backspace' ? 'back' : e.key);
+      }
+    }
+  }
+}
+
+function openHelp() {
+  openModal(modalShell('Good to know', `
+    <div class="modal-body">
+      <p class="confirm-text" style="margin-top:0">MN POS runs entirely on this device. Everything saves automatically.</p>
+      <div class="kbd-list">
+        <div class="kbd-row"><span>Search products</span><kbd>F2</kbd></div>
+        <div class="kbd-row"><span>Add first search result</span><kbd>Enter</kbd></div>
+        <div class="kbd-row"><span>Charge current order</span><kbd>Ctrl + Enter</kbd></div>
+        <div class="kbd-row"><span>Close a dialog / cart</span><kbd>Esc</kbd></div>
+        <div class="kbd-row"><span>Type cash received in payment</span><kbd>0–9</kbd></div>
+        <div class="kbd-row"><span>Backspace cash received</span><kbd>Backspace</kbd></div>
+      </div>
+      <p class="field-hint" style="margin-top:18px">Head manager and manager PINs can refund orders, manage products, staff, settings and the daily checklist, and review cashier attendance with ratings and notes. Cashier PINs can take orders, view receipts, tick checklist tasks, record cup counts and clock in and out. Cashiers can always see the notes their managers write about them.</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Got it</button></div>`), 'modal-sm');
+}
+
+/* ============================================================
+   POINT OF SALE
+   ============================================================ */
+function cartCount() {
+  return session.cart.reduce((sum, item) => sum + item.qty, 0);
+}
+
+function cartTotals() {
+  const subtotal = round2(session.cart.reduce((sum, item) => {
+    return sum + cartLinePrice(item) * item.qty;
+  }, 0));
+  let discountAmount = 0;
+  if (session.discount && Number(session.discount.value) > 0) {
+    discountAmount = session.discount.type === 'percent'
+      ? round2(subtotal * Number(session.discount.value) / 100)
+      : round2(Math.min(Number(session.discount.value), subtotal));
+    discountAmount = clamp(discountAmount, 0, subtotal);
+  }
+  const taxable = round2(Math.max(0, subtotal - discountAmount));
+  const taxRate = Number(state.settings.taxRate) || 0;
+  const tax = round2(taxable * taxRate / 100);
+  const total = round2(taxable + tax);
+  return { subtotal, discountAmount, taxRate, tax, total };
+}
+
+function renderPOS() {
+  renderCategoryChips();
+  renderProductGrid();
+  renderCart();
+}
+
+function renderCategoryChips() {
+  const q = posQuery.trim().toLowerCase();
+  const matching = state.products.filter((p) => !q || productMatches(p, q));
+  const chips = [
+    `<button class="chip ${posCategory === 'all' ? 'active' : ''}" data-action="set-category" data-category="all">All <span class="chip-count">${matching.length}</span></button>`
+  ];
+  state.categories.forEach((c) => {
+    const count = matching.filter((p) => p.categoryId === c.id).length;
+    chips.push(`<button class="chip ${posCategory === c.id ? 'active' : ''}" data-action="set-category" data-category="${esc(c.id)}">${esc(c.name)} <span class="chip-count">${count}</span></button>`);
+  });
+  $('#categoryChips').innerHTML = chips.join('');
+}
+
+function productMatches(p, q) {
+  return p.name.toLowerCase().includes(q) ||
+    String(p.sku || '').toLowerCase().includes(q) ||
+    categoryName(p.categoryId).toLowerCase().includes(q);
+}
+
+function filteredProducts() {
+  const q = posQuery.trim().toLowerCase();
+  return state.products.filter((p) => {
+    if (posCategory !== 'all' && p.categoryId !== posCategory) return false;
+    if (q && !productMatches(p, q)) return false;
+    return true;
+  });
+}
+
+function stockInfo(p) {
+  if (p.stock === null || p.stock === undefined) return { text: '', out: false };
+  const stock = Number(p.stock) || 0;
+  if (stock <= 0) return { text: 'Sold out', out: true };
+  if (stock <= 5) return { text: stock + ' left', out: false };
+  return { text: '', out: false };
+}
+
+function renderProductGrid() {
+  const grid = $('#productGrid');
+  if (!grid) return;
+  const list = filteredProducts();
+  if (!list.length) {
+    const hasProducts = state.products.length > 0;
+    grid.innerHTML = `<div class="product-empty">
+      <span class="empty-icon">${hasProducts ? '🔍' : '🍽️'}</span>
+      <h3>${hasProducts ? 'No products found' : 'No products yet'}</h3>
+      <p>${hasProducts ? 'Try a different search or category.' : (isManager() ? 'Add your first product to start selling.' : 'Ask your manager to add products.')}</p>
+      ${hasProducts
+        ? '<button class="btn btn-ghost btn-sm" data-action="clear-pos-search" style="margin-top:8px">Clear search</button>'
+        : (isManager() ? `<button class="btn btn-primary btn-sm" data-action="product-add" style="margin-top:8px">${ICONS.plus} Add product</button>` : '')}
+    </div>`;
+    return;
+  }
+  grid.innerHTML = list.map((p) => {
+    const stock = stockInfo(p);
+    const out = p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
+    const variants = productVariants(p);
+    const price = variants.length ? Math.min(...variants.map((v) => Number(v.price))) : Number(p.price) || 0;
+    const sizeNote = variants.length ? variants.map((v) => v.label).join(' / ') : '';
+    return `<button class="product-card" data-action="add-to-cart" data-id="${esc(p.id)}" ${out ? 'disabled' : ''} title="${variants.length ? 'Choose a size for ' + esc(p.name) : 'Add ' + esc(p.name)}">
+      <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}; color:${esc(p.color)}">${esc(p.emoji || '🛍️')}</span>
+      <span class="p-name">${esc(p.name)}</span>
+      <span class="p-meta">
+        <span class="p-price-stack">
+          <span class="p-price">${variants.length ? '<span class="p-from">from</span> ' : ''}${money(price)}</span>
+          ${sizeNote ? `<span class="p-sizes">${esc(sizeNote)}</span>` : ''}
+        </span>
+        ${stock.text ? `<span class="p-stock ${stock.out ? 'out' : ''}">${esc(stock.text)}</span>` : ''}
+      </span>
+      <span class="p-add">${ICONS.plus}</span>
+    </button>`;
+  }).join('');
+}
+
+function openSizePicker(productId) {
+  const p = getProduct(productId);
+  if (!p) { toast('Product no longer exists.', 'error'); return; }
+  if (p.stock !== null && p.stock !== undefined && productQtyInCart(p.id) >= Number(p.stock)) {
+    toast('All available stock for ' + p.name + ' is already in this order.', 'error');
+    return;
+  }
+  const variants = productVariants(p);
+  if (variants.length < 2) { addToCart(p.id); return; }
+  const tracked = p.stock !== null && p.stock !== undefined;
+  const available = tracked ? Math.max(0, Number(p.stock) - productQtyInCart(p.id)) : null;
+  const options = variants.map((variant) => `
+    <button class="size-choice" data-action="choose-size" data-id="${esc(p.id)}" data-variant="${esc(variant.id)}">
+      <span class="size-letter">${esc(variant.label.slice(0, 1).toUpperCase())}</span>
+      <span class="size-choice-info">
+        <strong>${esc(variant.label)}</strong>
+        <span>${money(variant.price)}</span>
+      </span>
+      <span class="size-choice-add">${ICONS.plus}</span>
+    </button>`).join('');
+  openModal(modalShell('Choose a size',
+    `<div class="modal-body">
+      <div class="size-product-head">
+        <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}; color:${esc(p.color)}">${esc(p.emoji || '🛍️')}</span>
+        <div><strong>${esc(p.name)}</strong><span>${available === null ? 'Made to order' : available + ' available'}</span></div>
+      </div>
+      <div class="size-picker">${options}</div>
+      <p class="field-hint" style="margin-top:12px">Choose a size to add it to the current order.</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button></div>`, { subtitle: p.name }),
+    'modal-sm');
+}
+
+function addToCart(productId, variantId) {
+  const p = getProduct(productId);
+  if (!p) { toast('Product no longer exists.', 'error'); return false; }
+  if (p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0) {
+    toast(p.name + ' is sold out.', 'error');
+    return false;
+  }
+  const variant = productHasSizes(p) ? productVariant(p, variantId) : null;
+  if (productHasSizes(p) && !variant) { openSizePicker(productId); return false; }
+  const key = cartLineKey(p.id, variant ? variant.id : null);
+  const existing = session.cart.find((i) => cartLineKey(i.productId, i.variantId) === key);
+  const currentQty = productQtyInCart(p.id);
+  if (p.stock !== null && p.stock !== undefined && currentQty >= Number(p.stock)) {
+    toast('Only ' + p.stock + ' of ' + p.name + ' in stock.', 'error');
+    return false;
+  }
+  if (existing) existing.qty += 1;
+  else session.cart.push({ productId: p.id, variantId: variant ? variant.id : null, qty: 1 });
+  saveCartSession();
+  renderCart();
+  return true;
+}
+
+function updateCartQty(key, delta) {
+  const item = session.cart.find((i) => cartLineKey(i.productId, i.variantId) === key);
+  if (!item) return;
+  const p = getProduct(item.productId);
+  if (delta > 0 && p && p.stock !== null && p.stock !== undefined && productQtyInCart(p.id) >= Number(p.stock)) {
+    toast('Only ' + p.stock + ' of ' + p.name + ' in stock.', 'error');
+    return;
+  }
+  item.qty += delta;
+  if (item.qty <= 0) session.cart = session.cart.filter((i) => cartLineKey(i.productId, i.variantId) !== key);
+  if (!session.cart.length) { session.discount = null; session.note = ''; }
+  saveCartSession();
+  renderCart();
+}
+
+function removeCartItem(key) {
+  session.cart = session.cart.filter((i) => cartLineKey(i.productId, i.variantId) !== key);
+  if (!session.cart.length) { session.discount = null; session.note = ''; }
+  saveCartSession();
+  renderCart();
+}
+
+function renderCart() {
+  const list = $('#cartItems');
+  const foot = $('#cartFoot');
+  if (!list || !foot) return;
+  const count = cartCount();
+  const totals = cartTotals();
+  $('#cartSub').textContent = 'Next receipt #' + nextOrderNumber() + (count ? ' · ' + count + ' item' + (count === 1 ? '' : 's') : '');
+  const clearBtn = $('#clearCartBtn');
+  if (clearBtn) clearBtn.disabled = session.cart.length === 0;
+
+  if (!session.cart.length) {
+    list.innerHTML = `<div class="cart-empty">
+      <div class="cart-empty-icon">${ICONS.bag}</div>
+      <h3>Your cart is empty</h3>
+      <p>Tap a product to start an order. Scan a barcode or press <kbd>F2</kbd> to search.</p>
+    </div>`;
+  } else {
+    list.innerHTML = session.cart.map((item) => {
+      const p = getProduct(item.productId);
+      if (!p) return '';
+      const variant = cartLineVariant(item);
+      const unitPrice = cartLinePrice(item);
+      const key = cartLineKey(p.id, variant ? variant.id : null);
+      const label = cartLineName(item);
+      return `<div class="cart-item">
+        <span class="ci-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '🛍️')}</span>
+        <div class="ci-info">
+          <div class="ci-name">${esc(p.name)}${variant ? `<span class="ci-size">${esc(variant.label)}</span>` : ''}</div>
+          <div class="ci-sub">${variant ? esc(variant.label) + ' · ' : ''}${money(unitPrice)} each</div>
+        </div>
+        <div class="ci-right">
+          <div class="ci-line">${money(unitPrice * item.qty)}</div>
+          <div class="ci-controls">
+            <button data-action="cart-dec" data-id="${esc(key)}" aria-label="Decrease quantity of ${esc(label)}">${ICONS.minus}</button>
+            <span class="ci-qty">${item.qty}</span>
+            <button data-action="cart-inc" data-id="${esc(key)}" aria-label="Increase quantity of ${esc(label)}">${ICONS.plus}</button>
+          </div>
+        </div>
+        <button class="ci-remove" data-action="cart-remove" data-id="${esc(key)}" aria-label="Remove ${esc(label)}">${ICONS.close}</button>
+      </div>`;
+    }).join('');
+  }
+
+  const discountRow = session.discount && totals.discountAmount > 0
+    ? `<div class="discount-row">
+        <span class="muted" style="font-size:12px">Discount ${session.discount.type === 'percent' ? '(' + session.discount.value + '%)' : ''}</span>
+        <span class="discount-val">−${money(totals.discountAmount)}<button data-action="remove-discount" aria-label="Remove discount">${ICONS.close}</button></span>
+      </div>`
+    : (session.cart.length ? `<div class="discount-row"><button class="discount-link" data-action="open-discount">${ICONS.tag} Add discount</button><span></span></div>` : '');
+
+  const noteRow = session.cart.length
+    ? (session.note
+      ? `<div class="order-note-row">
+          <button type="button" class="order-note-body" data-action="open-note" title="Edit order note">
+            <span class="order-note-icon">${ICONS.note}</span>
+            <span class="order-note-text">${esc(session.note)}</span>
+          </button>
+          <button type="button" class="order-note-remove" data-action="remove-note" aria-label="Remove order note">${ICONS.close}</button>
+        </div>`
+      : `<div class="order-note-row empty"><button type="button" class="discount-link" data-action="open-note">${ICONS.note} Add order note</button></div>`)
+    : '';
+
+  foot.innerHTML = `
+    ${session.cart.length ? `
+      <div class="summary-row"><span>Subtotal</span><strong>${money(totals.subtotal)}</strong></div>
+      ${discountRow}
+      ${noteRow}
+      <div class="summary-row"><span>Tax (${totals.taxRate}%)</span><strong>${money(totals.tax)}</strong></div>
+      <div class="summary-total"><span>Total</span><strong>${money(totals.total)}</strong></div>
+      <button class="charge-btn" data-action="charge" ${count ? '' : 'disabled'}>
+        <span class="charge-label"><span>Complete payment</span><strong>Charge order</strong></span>
+        <span class="charge-right">${money(totals.total)}${ICONS.arrowRight}</span>
+      </button>
+      <p class="cart-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to charge</p>`
+    : `<div class="summary-total" style="border-top:0;padding-top:0"><span>Total</span><strong>${money(0)}</strong></div>
+       <button class="charge-btn" disabled>
+         <span class="charge-label"><span>Complete payment</span><strong>Charge order</strong></span>
+         <span class="charge-right">${money(0)}${ICONS.arrowRight}</span>
+       </button>`}
+  `;
+
+  const fabCount = $('#cartFabCount');
+  if (fabCount) fabCount.textContent = count;
+  const fabTotal = $('#cartFabTotal');
+  if (fabTotal) fabTotal.textContent = money(totals.total);
+  const fab = $('#cartFab');
+  if (fab) fab.style.visibility = session.cart.length ? 'visible' : 'hidden';
+}
+
+function openCart() {
+  $('#cartPanel').classList.add('open');
+  $('#cartBackdrop').classList.add('show');
+  document.body.classList.add('cart-open');
+}
+function closeCart(instant) {
+  $('#cartPanel').classList.remove('open');
+  $('#cartBackdrop').classList.remove('show');
+  document.body.classList.remove('cart-open');
+  if (instant) { /* transition handles the rest */ }
+}
+
+function requestClearCart() {
+  if (!session.cart.length) return;
+  confirmDialog({
+    title: 'Clear this order?',
+    message: 'This removes all <b>' + cartCount() + '</b> item(s), any discount and the order note from the current order.',
+    confirmText: 'Clear order',
+    onConfirm: () => {
+      session.cart = [];
+      session.discount = null;
+      session.note = '';
+      saveCartSession();
+      renderCart();
+      toast('Order cleared', 'info');
+    }
+  });
+}
+
+function handleSearchEnter() {
+  const input = $('#productSearch');
+  const raw = input.value.trim().toLowerCase();
+  if (!raw) return;
+  const skuMatch = state.products.find((p) => String(p.sku || '').toLowerCase() === raw);
+  const list = filteredProducts();
+  const target = skuMatch || list[0];
+  if (!target) { toast('No product matched “' + input.value.trim() + '”.', 'error'); return; }
+  const wasOut = target.stock !== null && target.stock !== undefined && Number(target.stock) <= 0;
+  if (productHasSizes(target)) {
+    if (wasOut) toast(target.name + ' is sold out.', 'error');
+    else openSizePicker(target.id);
+    return;
+  }
+  addToCart(target.id);
+  if (!wasOut) {
+    input.value = '';
+    posQuery = '';
+    renderCategoryChips();
+    renderProductGrid();
+    input.focus();
+  }
+}
+
+/* ---------- discounts ---------- */
+function openDiscount() {
+  if (!session.cart.length) return;
+  const totals = cartTotals();
+  discountCtx = {
+    type: session.discount ? session.discount.type : 'percent',
+    value: session.discount ? Number(session.discount.value) : 10
+  };
+  const preview = session.discount ? totals.discountAmount : round2(totals.subtotal * 10 / 100);
+  openModal(modalShell('Add a discount', `
+    <div class="modal-body">
+      <div class="form-stack">
+        <div class="field">
+          <label>Discount type</label>
+          <div class="discount-toggle">
+            <button type="button" class="${discountCtx.type === 'percent' ? 'active' : ''}" data-action="discount-type" data-type="percent">Percentage</button>
+            <button type="button" class="${discountCtx.type === 'amount' ? 'active' : ''}" data-action="discount-type" data-type="amount">Fixed amount</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="discountValue">${discountCtx.type === 'percent' ? 'Percent off' : 'Amount off'}</label>
+          <div class="input-affix ${discountCtx.type === 'percent' ? 'suffix' : ''}">
+            <span class="affix ${discountCtx.type === 'percent' ? 'suffix' : ''}">${discountCtx.type === 'percent' ? '%' : esc(state.settings.currency)}</span>
+            <input class="input" id="discountValue" type="number" min="0" step="${discountCtx.type === 'percent' ? '1' : '0.01'}" max="${discountCtx.type === 'percent' ? '100' : totals.subtotal}" value="${discountCtx.value}" autofocus />
+          </div>
+          <p class="field-hint">Order subtotal is ${money(totals.subtotal)}.</p>
+        </div>
+        <div class="discount-preview"><span>Discount</span><strong id="discountPreview">−${money(preview)}</strong></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      ${session.discount ? '<button class="btn btn-ghost" data-action="remove-discount-modal" style="margin-right:auto">Remove</button>' : ''}
+      <button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button class="btn btn-primary" data-action="apply-discount">Apply discount</button>
+    </div>`), 'modal-sm');
+}
+
+function updateDiscountPreview() {
+  const input = $('#discountValue');
+  const preview = $('#discountPreview');
+  if (!input || !preview || !discountCtx) return;
+  const totals = cartTotals();
+  let val = Number(input.value) || 0;
+  let amount = discountCtx.type === 'percent' ? round2(totals.subtotal * val / 100) : round2(Math.min(val, totals.subtotal));
+  amount = clamp(amount, 0, totals.subtotal);
+  preview.textContent = '−' + money(amount);
+}
+
+function setDiscountType(type) {
+  if (!discountCtx) return;
+  discountCtx.type = type === 'amount' ? 'amount' : 'percent';
+  const buttons = $$('.discount-toggle button');
+  buttons.forEach((b) => b.classList.toggle('active', b.dataset.type === discountCtx.type));
+  const label = document.querySelector('label[for="discountValue"]');
+  if (label) label.textContent = discountCtx.type === 'percent' ? 'Percent off' : 'Amount off';
+  const wrap = document.querySelector('.input-affix');
+  const affix = document.querySelector('.input-affix .affix');
+  if (wrap) wrap.classList.toggle('suffix', discountCtx.type === 'percent');
+  if (affix) {
+    affix.textContent = discountCtx.type === 'percent' ? '%' : (state.settings.currency || '$');
+    affix.classList.toggle('suffix', discountCtx.type === 'percent');
+  }
+  const input = $('#discountValue');
+  if (input) {
+    input.step = discountCtx.type === 'percent' ? '1' : '0.01';
+    input.value = discountCtx.type === 'percent' ? (Number(discountCtx.value) || 10) : (Number(discountCtx.value) || 1);
+  }
+  updateDiscountPreview();
+}
+
+function applyDiscount() {
+  const input = $('#discountValue');
+  if (!input || !discountCtx) return;
+  const totals = cartTotals();
+  let value = Number(input.value);
+  if (!Number.isFinite(value) || value <= 0) { toast('Enter a discount greater than zero.', 'error'); return; }
+  if (discountCtx.type === 'percent' && value > 100) { toast('Percentage cannot be more than 100%.', 'error'); return; }
+  if (discountCtx.type === 'amount' && value > totals.subtotal) { toast('Discount cannot be more than the subtotal.', 'error'); return; }
+  value = discountCtx.type === 'percent' ? round2(value) : round2(value);
+  session.discount = { type: discountCtx.type, value };
+  discountCtx = null;
+  saveCartSession();
+  closeModal();
+  renderCart();
+  toast('Discount applied', 'success');
+}
+
+function removeDiscount() {
+  session.discount = null;
+  discountCtx = null;
+  saveCartSession();
+  if (!$('#modalRoot').hidden) closeModal();
+  renderCart();
+  toast('Discount removed', 'info');
+}
+
+/* ---------- order notes ---------- */
+function openOrderNote() {
+  if (!session.cart.length) return;
+  const existing = session.note || '';
+  openModal(modalShell('Order note', `
+    <form data-form="order-note">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="field">
+            <label for="orderNoteInput">Note for this order</label>
+            <textarea class="textarea" id="orderNoteInput" rows="4" maxlength="200" placeholder="e.g. No sugar, extra hot · Customer picks up at 3pm" autofocus>${esc(existing)}</textarea>
+            <p class="field-hint">Printed on the receipt and shown in sales history and CSV exports. Up to 200 characters.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        ${existing ? '<button type="button" class="btn btn-ghost" data-action="remove-note" style="margin-right:auto">Remove</button>' : ''}
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.note} Save note</button>
+      </div>
+    </form>`), 'modal-sm');
+}
+
+function saveOrderNote(form) {
+  const input = $('#orderNoteInput');
+  const value = input ? input.value.trim().slice(0, 200) : '';
+  session.note = value;
+  saveCartSession();
+  closeModal();
+  renderCart();
+  toast(value ? 'Order note saved' : 'Order note removed', value ? 'success' : 'info');
+}
+
+function removeOrderNote() {
+  session.note = '';
+  saveCartSession();
+  if (!$('#modalRoot').hidden) closeModal();
+  renderCart();
+  toast('Order note removed', 'info');
+}
+
+/* ============================================================
+   PAYMENT
+   ============================================================ */
+function openPayment() {
+  if (!session.cart.length) { toast('Add a product first.', 'error'); return; }
+  const totals = cartTotals();
+  if (totals.total <= 0) { toast('Order total must be greater than zero.', 'error'); return; }
+  const count = cartCount();
+  paymentCtx = { method: 'cash', tender: '', totals };
+  const items = session.cart.map((item) => {
+    const p = getProduct(item.productId);
+    return p ? { name: cartLineName(item), qty: item.qty, total: round2(cartLinePrice(item) * item.qty) } : null;
+  }).filter(Boolean);
+  const methods = `
+    <div class="pay-methods">
+      <button class="pay-method active" data-action="pay-method" data-method="cash">
+        <span class="pay-method-icon">${ICONS.cash}</span>
+        <span><strong>Cash</strong><span>Take cash payment</span></span>
+      </button>
+      <button class="pay-method" data-action="pay-method" data-method="card">
+        <span class="pay-method-icon">${ICONS.card}</span>
+        <span><strong>Card</strong><span>Terminal / tap to pay</span></span>
+      </button>
+      <button class="pay-method" data-action="pay-method" data-method="aba">
+        <span class="pay-method-icon">${ICONS.aba}</span>
+        <span><strong>ABA</strong><span>ABA Pay / transfer</span></span>
+      </button>
+    </div>`;
+  const summary = `
+    <aside class="pay-summary">
+      <div class="pay-summary-head">Order summary</div>
+      <div class="pay-summary-items">
+        ${items.map((i) => `<div class="pay-summary-item"><span>${i.qty} × ${esc(i.name)}</span><b>${money(i.total)}</b></div>`).join('')}
+      </div>
+      ${session.note ? `<div class="pay-summary-note"><span class="pay-summary-note-label">${ICONS.note} Note</span><p>${esc(session.note)}</p></div>` : ''}
+      <div class="pay-mini-row"><span>Subtotal</span><strong>${money(totals.subtotal)}</strong></div>
+      ${totals.discountAmount > 0 ? `<div class="pay-mini-row"><span>Discount</span><strong style="color:var(--success)">−${money(totals.discountAmount)}</strong></div>` : ''}
+      <div class="pay-mini-row"><span>Tax (${totals.taxRate}%)</span><strong>${money(totals.tax)}</strong></div>
+      <div class="pay-summary-total"><div class="pay-mini-row"><span>Total due</span><strong>${money(totals.total)}</strong></div></div>
+    </aside>`;
+  const cashPanel = `
+    <div id="cashPanel">
+      <div class="tender-label"><span>Cash received</span><button class="ghost-btn" data-action="tender-clear">Clear</button></div>
+      <div class="tender-display" id="tenderDisplay">${money(0)}</div>
+      <div class="quick-cash" id="quickCash">${quickCashButtons(totals.total)}</div>
+      <div class="pay-keypad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-action="tender-key" data-key="${n}">${n}</button>`).join('')}
+        <button data-action="tender-key" data-key=".">.</button>
+        <button data-action="tender-key" data-key="0">0</button>
+        <button class="pay-key-action" data-action="tender-key" data-key="back" aria-label="Backspace">${ICONS.backspace}</button>
+      </div>
+      <div class="change-box" id="changeBox"><span>Change due</span><strong>${money(0)}</strong></div>
+    </div>`;
+  const cardPanel = `
+    <div id="cardPanel" hidden>
+      <div class="card-panel">
+        <div class="card-visual">
+          <span class="cv-chip"></span>
+          <div class="cv-num">•••• •••• •••• 4242</div>
+          <div class="cv-foot"><span>MN PAY</span><span>Credit / Debit</span></div>
+        </div>
+        <div class="card-hint">${ICONS.card}<span>Ask the customer to tap, insert or swipe their card on your card terminal. Once the terminal approves the payment, confirm below.</span></div>
+      </div>
+    </div>`;
+  const abaPanel = `
+    <div id="abaPanel" hidden>
+      <div class="aba-panel">
+        <div class="aba-visual">
+          <div class="aba-top"><span class="aba-wordmark">ABA</span><span class="aba-pay-tag">PAY</span></div>
+          <div class="aba-qr">${ICONS.aba}</div>
+          <span class="aba-scan">Scan with ABA Pay to collect ${money(totals.total)}</span>
+        </div>
+        <div class="card-hint">${ICONS.check}<span>Ask the customer to scan the QR or send an ABA transfer. Once the payment shows as received in your ABA app, confirm the sale below.</span></div>
+      </div>
+    </div>`;
+
+  openModal(`
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow">Checkout</p>
+        <h2>Take payment</h2>
+        <p>Order #${esc(nextOrderNumber())} · ${count} item${count === 1 ? '' : 's'}</p>
+      </div>
+      <div style="display:flex;align-items:flex-start;gap:12px">
+        <div class="pay-due"><span>Amount due</span><strong>${money(totals.total)}</strong></div>
+        <button class="modal-close" data-action="close-modal" aria-label="Close">${ICONS.close}</button>
+      </div>
+    </div>
+    ${methods}
+    <div class="pay-content">
+      ${summary}
+      <section class="pay-panel">
+        ${cashPanel}
+        ${cardPanel}
+        ${abaPanel}
+      </section>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" data-action="close-modal">Cancel</button>
+      <button class="btn btn-primary btn-lg pay-confirm-btn" data-action="confirm-payment" id="confirmPayBtn" disabled>Complete sale · ${money(totals.total)}</button>
+    </div>`, 'modal-xl');
+  updatePaymentUI();
+}
+
+function quickCashButtons(total) {
+  const values = [total];
+  [5, 10, 20].forEach((step) => {
+    const v = Math.ceil((total + 0.001) / step) * step;
+    if (!values.some((x) => Math.abs(x - v) < 0.005)) values.push(v);
+  });
+  if (total < 100) values.push(100);
+  const unique = [];
+  values.forEach((v) => {
+    if (v >= total - 0.005 && !unique.some((x) => Math.abs(x - v) < 0.005) && unique.length < 4) unique.push(round2(v));
+  });
+  return unique.map((v, i) => `<button data-action="quick-tender" data-value="${v.toFixed(2)}">${i === 0 ? 'Exact · ' : ''}${money(v)}</button>`).join('');
+}
+
+function selectPaymentMethod(method) {
+  if (!paymentCtx) return;
+  paymentCtx.method = method === 'card' ? 'card' : method === 'aba' ? 'aba' : 'cash';
+  $$('.pay-method').forEach((b) => b.classList.toggle('active', b.dataset.method === paymentCtx.method));
+  [['cash', '#cashPanel'], ['card', '#cardPanel'], ['aba', '#abaPanel']].forEach(([key, sel]) => {
+    const panel = $(sel);
+    if (panel) panel.hidden = paymentCtx.method !== key;
+  });
+  updatePaymentUI();
+}
+
+function pressTender(key) {
+  if (!paymentCtx || paymentCtx.method !== 'cash') return;
+  let t = paymentCtx.tender;
+  if (key === 'back') t = t.slice(0, -1);
+  else if (key === '.') {
+    if (!t.includes('.')) t = t ? t + '.' : '0.';
+  } else if (/^\d$/.test(key)) {
+    if (t.includes('.')) {
+      const decimals = t.split('.')[1] || '';
+      if (decimals.length >= 2) return;
+    }
+    if (t.replace('.', '').length >= 7) return;
+    if (t === '0') t = key;
+    else t += key;
+  }
+  paymentCtx.tender = t;
+  updatePaymentUI();
+}
+
+function setTender(value) {
+  if (!paymentCtx) return;
+  paymentCtx.tender = Number(value).toFixed(2);
+  updatePaymentUI();
+}
+
+function updatePaymentUI() {
+  if (!paymentCtx) return;
+  const isCash = paymentCtx.method === 'cash';
+  const tenderVal = Number(paymentCtx.tender) || 0;
+  const total = paymentCtx.totals.total;
+  const display = $('#tenderDisplay');
+  const changeBox = $('#changeBox');
+  const confirm = $('#confirmPayBtn');
+  if (display) {
+    display.textContent = money(tenderVal);
+    display.classList.toggle('paid', tenderVal >= total);
+  }
+  if (changeBox) {
+    const change = round2(tenderVal - total);
+    const ready = tenderVal >= total;
+    let label = 'Change due';
+    let value = money(0);
+    if (tenderVal <= 0) {
+      label = 'Cash received';
+    } else if (!ready) {
+      label = 'Remaining';
+      value = money(round2(total - tenderVal));
+    } else if (Math.abs(change) < 0.005) {
+      label = 'Exact payment';
+    } else {
+      value = money(change);
+    }
+    changeBox.classList.toggle('ready', ready);
+    changeBox.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+  }
+  if (confirm) {
+    const ok = !isCash || tenderVal >= total - 0.005;
+    confirm.disabled = !ok;
+    confirm.textContent = 'Complete sale · ' + money(total);
+  }
+}
+
+function completeSale() {
+  if (!paymentCtx) return;
+  const totals = cartTotals();
+  if (!session.cart.length) { closeModal(); toast('Order is empty.', 'error'); return; }
+  const isCash = paymentCtx.method === 'cash';
+  const tenderVal = round2(Number(paymentCtx.tender) || 0);
+  if (isCash && tenderVal < totals.total - 0.005) {
+    toast('Cash received is less than the total.', 'error');
+    return;
+  }
+  for (const [productId, qty] of cartStockRequirements()) {
+    const p = getProduct(productId);
+    if (!p) { toast('A product in this order no longer exists.', 'error'); renderCart(); return; }
+    if (p.stock !== null && p.stock !== undefined && qty > Number(p.stock)) {
+      toast('Not enough stock for ' + p.name + '.', 'error');
+      return;
+    }
+  }
+
+  const items = session.cart.map((item) => {
+    const p = getProduct(item.productId);
+    const variant = cartLineVariant(item);
+    return {
+      productId: p.id,
+      name: p.name,
+      variantId: variant ? variant.id : null,
+      variantLabel: variant ? variant.label : null,
+      emoji: p.emoji || '🛍️',
+      price: round2(cartLinePrice(item)),
+      qty: item.qty,
+      color: p.color
+    };
+  });
+  const number = nextOrderNumber();
+  const discount = session.discount ? { ...session.discount } : null;
+  const order = {
+    id: uid('ord'),
+    number,
+    createdAt: new Date().toISOString(),
+    items,
+    subtotal: totals.subtotal,
+    discount,
+    discountAmount: totals.discountAmount,
+    taxRate: totals.taxRate,
+    tax: totals.tax,
+    total: totals.total,
+    currency: state.settings.currency || '$',
+    note: session.note || '',
+    payment: isCash
+      ? { method: 'cash', tendered: tenderVal, change: round2(tenderVal - totals.total) }
+      : { method: paymentCtx.method === 'aba' ? 'aba' : 'card' },
+    staff: { id: session.staff.id, name: session.staff.name },
+    store: {
+      name: state.settings.storeName,
+      address: state.settings.address,
+      phone: state.settings.phone,
+      footer: state.settings.receiptFooter
+    },
+    refunded: false,
+    refundedAt: null
+  };
+
+  items.forEach((item) => {
+    const p = getProduct(item.productId);
+    if (p && p.stock !== null && p.stock !== undefined) {
+      p.stock = Math.max(0, Number(p.stock) - item.qty);
+    }
+  });
+  state.orders.push(order);
+  state.counters.nextOrder = number + 1;
+  persistState();
+
+  session.cart = [];
+  session.discount = null;
+  session.note = '';
+  paymentCtx = null;
+  storage.sessionRemove(CART_KEY);
+  closeModal();
+  renderPOS();
+  pendingReceipt = order;
+  openReceipt(order, { afterSale: true });
+  toast('Sale #' + number + ' completed', 'success');
+}
+
+/* ============================================================
+   RECEIPTS
+   ============================================================ */
+function receiptHTML(order) {
+  const sym = order.currency || state.settings.currency || '$';
+  const store = order.store || { name: state.settings.storeName, address: state.settings.address, phone: state.settings.phone, footer: state.settings.receiptFooter };
+  const payment = order.payment || { method: 'card' };
+  return `<div class="receipt-paper">
+    ${order.refunded ? `<div class="receipt-refunded"><span>Refunded</span></div>` : ''}
+    <div class="receipt-brand">
+      <div class="receipt-logo">${esc(initials(store.name).slice(0, 1) || 'N')}</div>
+      <h3>${esc(store.name || 'My Store')}</h3>
+      <p>${esc(store.address || '')}${store.phone ? '\n' + esc(store.phone) : ''}</p>
+    </div>
+    <div class="receipt-meta">
+      <div><b>Receipt #${esc(order.number)}</b>${esc(formatDateTime(order.createdAt))}</div>
+      <div class="right"><b>${esc(order.staff ? order.staff.name : 'Staff')}</b>${esc(paymentLabel(payment.method))} payment</div>
+    </div>
+    <div class="receipt-lines">
+      ${order.items.map((item) => `<div class="receipt-line">
+        <span class="rl-name">${esc(orderItemLabel(item))} <span class="rl-qty">× ${item.qty}</span></span>
+        <b>${money(item.price * item.qty, sym)}</b>
+      </div>`).join('')}
+    </div>
+    <div class="receipt-totals">
+      <div class="receipt-total-row"><span>Subtotal</span><span>${money(order.subtotal, sym)}</span></div>
+      ${Number(order.discountAmount) > 0 ? `<div class="receipt-total-row"><span>Discount${order.discount && order.discount.type === 'percent' ? ' (' + order.discount.value + '%)' : ''}</span><span>−${money(order.discountAmount, sym)}</span></div>` : ''}
+      <div class="receipt-total-row"><span>Tax (${order.taxRate}%)</span><span>${money(order.tax, sym)}</span></div>
+      <div class="receipt-total-row grand"><span>Total</span><span>${money(order.total, sym)}</span></div>
+    </div>
+    ${order.note ? `<div class="receipt-note"><span>Order note</span><p>${esc(order.note)}</p></div>` : ''}
+    <div class="receipt-pay">
+      ${payment.method === 'cash'
+        ? `<div class="rp-row"><span>Cash received</span><b>${money(payment.tendered, sym)}</b></div><div class="rp-row"><span>Change</span><b>${money(payment.change, sym)}</b></div>`
+        : `<div class="rp-row"><span>Payment method</span><b>${esc(paymentLabel(payment.method))}</b></div>`}
+      ${order.refunded ? `<div class="rp-row"><span>Refunded</span><b>${esc(order.refundedAt ? formatDateTime(order.refundedAt) : 'Yes')}</b></div>` : ''}
+    </div>
+    <div class="receipt-foot">
+      <div class="rf-thanks">Thank you!</div>
+      ${esc(store.footer || '')}
+    </div>
+  </div>`;
+}
+
+function openReceipt(order, opts = {}) {
+  if (!order) return;
+  pendingReceipt = order;
+  const actions = `
+    <div class="receipt-actions">
+      <button class="btn btn-ghost" data-action="print-receipt">${ICONS.print} Print receipt</button>
+      ${!opts.afterSale && !order.refunded ? `<button class="btn btn-danger" data-action="refund-order" data-id="${esc(order.id)}">${ICONS.refund} Refund</button>` : ''}
+      <button class="btn btn-primary" data-action="close-modal">${opts.afterSale ? 'New sale' : 'Close'}</button>
+    </div>`;
+  const success = opts.afterSale
+    ? `<div class="receipt-success"><span class="rs-icon">${ICONS.check}</span><div><strong>Payment received — ${money(order.total, order.currency)}</strong><span>Sale #${esc(order.number)} is complete. You can print the receipt below.</span></div></div>`
+    : '';
+  openModal(success + `<div class="receipt-scroll">${receiptHTML(order)}</div>` + actions, 'receipt-modal');
+}
+
+function printReceipt() {
+  if (!pendingReceipt) return;
+  $('#printRoot').innerHTML = receiptHTML(pendingReceipt);
+  window.print();
+}
+
+/* ============================================================
+   ORDERS
+   ============================================================ */
+function ordersInRange(range, includeSearch = true) {
+  const start = range === 'all' ? new Date(0) : rangeStart(range);
+  const q = includeSearch ? ordersState.search.trim().toLowerCase() : '';
+  return state.orders.filter((order) => {
+    if (new Date(order.createdAt) < start) return false;
+    if (!q) return true;
+    const haystack = [
+      String(order.number),
+      order.staff ? order.staff.name : '',
+      order.payment && order.payment.method ? order.payment.method : '',
+      order.note || '',
+      ...order.items.map(orderItemLabel)
+    ].join(' ').toLowerCase();
+    return haystack.includes(q);
+  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+
+function renderOrdersPage() {
+  const page = $('#ordersPage');
+  if (!page) return;
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Sales history</h2><p>Every sale, ready to review or reprint.</p></div>
+      <div class="toolbar-actions">
+        <div class="segmented" aria-label="Date range">
+          ${orderRangeButtons(ordersState.range)}
+        </div>
+        <button class="btn btn-ghost btn-sm" data-action="export-orders">${ICONS.download} Export CSV</button>
+      </div>
+    </div>
+    <div class="card data-card">
+      <div class="data-card-head">
+        <div><h3>All orders</h3><p id="ordersCount"></p></div>
+        <div class="table-toolbar">
+          <div class="search-sm">
+            ${ICONS.search}
+            <input id="ordersSearchInput" type="search" placeholder="Search orders, staff, notes or items…" value="${esc(ordersState.search)}" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+      <div id="ordersBody"></div>
+    </div>`;
+  renderOrdersBody();
+}
+
+function orderRangeButtons(active) {
+  const ranges = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All']];
+  return ranges.map(([value, label]) => `<button class="${active === value ? 'active' : ''}" data-action="order-range" data-range="${value}">${label}</button>`).join('');
+}
+
+function renderOrdersBody() {
+  const body = $('#ordersBody');
+  if (!body) return;
+  const orders = ordersInRange(ordersState.range);
+  const allInRange = ordersInRange(ordersState.range, false);
+  const countEl = $('#ordersCount');
+  if (countEl) {
+    countEl.textContent = orders.length + ' order' + (orders.length === 1 ? '' : 's') +
+      (ordersState.search.trim() ? ' matching your search' : ' in this period');
+  }
+  if (!orders.length) {
+    const hasAny = allInRange.length > 0 || state.orders.length > 0;
+    body.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">${ICONS.receipt}</div>
+      <h3>${hasAny ? 'No orders found' : 'No sales yet'}</h3>
+      <p>${hasAny
+        ? (ordersState.search.trim() ? 'No orders match that search. Try another order number, staff name or item.' : 'There are no sales in this period. Try a wider date range.')
+        : 'Ring up your first sale and it will appear here with a printable receipt.'}</p>
+      ${ordersState.search.trim() ? '<button class="btn btn-ghost btn-sm" data-action="clear-orders-search" style="margin-top:10px">Clear search</button>' : (currentView === 'orders' ? '<button class="btn btn-primary btn-sm" data-action="goto-pos" style="margin-top:10px">Open Point of Sale</button>' : '')}
+    </div>`;
+    return;
+  }
+  const net = orders.filter((o) => !o.refunded).reduce((sum, o) => sum + o.total, 0);
+  const refunds = orders.filter((o) => o.refunded);
+  body.innerHTML = `<div class="table-wrap">
+    <table class="data-table">
+      <thead><tr>
+        <th>Order</th><th>Date</th><th>Staff</th><th>Payment</th><th>Total</th><th>Status</th><th style="text-align:right">Actions</th>
+      </tr></thead>
+      <tbody>
+        ${orders.map((order) => {
+          const first = order.items[0] || { emoji: '🧾', color: '#6366f1' };
+          const firstLabel = order.items.length ? orderItemLabel(order.items[0]) : 'Order';
+          const itemText = order.items.length > 1 ? firstLabel + ' +' + (order.items.length - 1) + ' more' : firstLabel;
+          return `<tr class="${order.refunded ? 'refunded' : ''}">
+            <td>
+              <div class="cell-order">
+                <span class="order-emoji" style="background:${hexToRgba(first.color, 0.13)}">${esc(first.emoji)}</span>
+                <div><strong>#${esc(order.number)}</strong><span>${esc(itemText)}</span>
+                  ${order.note ? `<span class="order-note-preview" title="${esc(order.note)}">${ICONS.note} ${esc(order.note)}</span>` : ''}
+                  <span class="row-mobile-meta${order.refunded ? ' is-refunded' : ''}">${esc(formatDate(order.createdAt))} · ${esc(order.staff ? order.staff.name : '—')} · ${esc(paymentLabel(order.payment && order.payment.method))} · ${money(order.total, order.currency)} · ${order.refunded ? 'Refunded' : 'Paid'}</span>
+                </div>
+              </div>
+            </td>
+            <td><div class="cell-strong">${esc(formatDate(order.createdAt))}</div><div class="cell-muted">${esc(formatTime(order.createdAt))}</div></td>
+            <td>${esc(order.staff ? order.staff.name : '—')}</td>
+            <td><span class="pay-pill">${paymentIcon(order.payment && order.payment.method)}${esc(paymentLabel(order.payment && order.payment.method))}</span></td>
+            <td class="cell-strong">${money(order.total, order.currency)}</td>
+            <td><span class="badge ${order.refunded ? 'badge-refunded' : 'badge-paid'}">${order.refunded ? 'Refunded' : 'Paid'}</span></td>
+            <td>
+              <div class="row-actions">
+                <button class="row-btn" data-action="view-order" data-id="${esc(order.id)}" title="View receipt">${ICONS.eye}</button>
+                ${!order.refunded ? `<button class="row-btn danger" data-action="refund-order" data-id="${esc(order.id)}" title="Refund order">${ICONS.refund}</button>` : ''}
+              </div>
+            </td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>
+  <div class="orders-summary">
+    <span><b>${orders.length}</b> order${orders.length === 1 ? '' : 's'}</span>
+    <span>Net sales <b>${money(net)}</b></span>
+    ${refunds.length ? `<span><b>${refunds.length}</b> refunded</span>` : ''}
+  </div>`;
+}
+
+function requestRefund(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order || order.refunded) return;
+  confirmDialog({
+    title: 'Refund order #' + order.number + '?',
+    message: 'This refunds <b>' + money(order.total, order.currency) + '</b> and restores the stock for every item. The order will remain in your history as refunded.',
+    confirmText: 'Refund ' + money(order.total, order.currency),
+    onConfirm: () => {
+      if (isManager()) doRefund(order.id);
+      else openManagerPin('A manager PIN is required to refund order #' + order.number + '.', () => doRefund(order.id));
+    }
+  });
+}
+
+function doRefund(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order || order.refunded) return;
+  order.refunded = true;
+  order.refundedAt = new Date().toISOString();
+  order.refundedBy = session.staff ? session.staff.name : 'Manager';
+  order.items.forEach((item) => {
+    const p = getProduct(item.productId);
+    if (p && p.stock !== null && p.stock !== undefined) {
+      p.stock = Number(p.stock) + Number(item.qty);
+    }
+  });
+  persistState();
+  pendingReceipt = null;
+  if (!$('#modalRoot').hidden) closeModal();
+  if (currentView === 'orders') renderOrdersBody();
+  toast('Order #' + order.number + ' refunded', 'success');
+}
+
+function openManagerPin(reason, onSuccess) {
+  authCtx = { onSuccess };
+  openModal(modalShell('Manager approval', `
+    <form data-form="manager-auth">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="confirm-icon neutral" style="margin-bottom:2px">${ICONS.lock}</div>
+          <div>
+            <h3 class="confirm-title" style="font-size:17px">Manager authorization</h3>
+            <p class="confirm-text">${esc(reason)}</p>
+          </div>
+          <div class="field">
+            <label for="managerPinInput">Manager PIN</label>
+            <input class="input manager-pin-input" id="managerPinInput" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" autofocus />
+            <p class="form-error" id="managerPinError"></p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.lock} Authorize</button>
+      </div>
+    </form>`), 'modal-sm');
+}
+
+function submitManagerAuth(form) {
+  const input = $('#managerPinInput');
+  const error = $('#managerPinError');
+  const pin = input ? input.value.trim() : '';
+  const manager = state.staff.find((s) => isManagerRole(s.role) && s.active !== false && String(s.pin) === pin);
+  if (!manager) {
+    if (error) error.textContent = 'Incorrect manager PIN. Please try again.';
+    if (input) { input.value = ''; input.focus(); }
+    return;
+  }
+  const callback = authCtx ? authCtx.onSuccess : null;
+  authCtx = null;
+  closeModal();
+  if (typeof callback === 'function') callback(manager);
+}
+
+/* ============================================================
+   CSV EXPORT / DOWNLOADS
+   ============================================================ */
+function csvEscape(value) {
+  const str = String(value ?? '');
+  return /[",\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
+}
+
+function downloadFile(content, filename, type) {
+  const blob = new Blob([content], { type: type || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function exportOrdersCSV(orders, label) {
+  const rows = [
+    ['Order', 'Date', 'Time', 'Staff', 'Items', 'Note', 'Subtotal', 'Discount', 'Tax', 'Total', 'Payment', 'Status'],
+    ...orders.map((o) => [
+      o.number,
+      formatDate(o.createdAt),
+      formatTime(o.createdAt),
+      o.staff ? o.staff.name : '',
+      o.items.map((i) => i.qty + 'x ' + orderItemLabel(i)).join('; '),
+      o.note || '',
+      o.subtotal.toFixed(2),
+      Number(o.discountAmount || 0).toFixed(2),
+      o.tax.toFixed(2),
+      o.total.toFixed(2),
+      paymentLabel(o.payment ? o.payment.method : 'card'),
+      o.refunded ? 'Refunded' : 'Paid'
+    ])
+  ];
+  const csv = '\ufeff' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
+  downloadFile(csv, 'mn-pos-orders-' + (label || 'export') + '-' + new Date().toISOString().slice(0, 10) + '.csv', 'text/csv;charset=utf-8');
+  toast('CSV export downloaded', 'success');
+}
+
+/* ============================================================
+   PRODUCTS
+   ============================================================ */
+function renderProductsPage() {
+  const page = $('#productsPage');
+  if (!page) return;
+  const tracked = state.products.filter((p) => p.stock !== null && p.stock !== undefined);
+  const low = tracked.filter((p) => Number(p.stock) <= LOW_STOCK).length;
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Product catalog</h2><p>${state.products.length} items${low ? ' · ' + low + ' low on stock' : ''} · changes show up instantly at the register.</p></div>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" data-action="categories-manage">${ICONS.layers} Categories</button>
+        <button class="btn btn-primary" data-action="product-add">${ICONS.plus} Add product</button>
+      </div>
+    </div>
+    <div class="card data-card">
+      <div class="data-card-head">
+        <div class="table-toolbar">
+          <div class="search-sm">
+            ${ICONS.search}
+            <input id="productAdminSearch" type="search" placeholder="Search products or SKU…" value="${esc(productsState.search)}" autocomplete="off" />
+          </div>
+          <select class="select filter-cat" id="productCategoryFilter" aria-label="Filter by category">
+            <option value="all">All categories</option>
+            ${state.categories.map((c) => `<option value="${esc(c.id)}" ${productsState.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <span class="count-pill" id="productsCount"></span>
+      </div>
+      <div id="productsBody"></div>
+    </div>`;
+  renderProductsBody();
+}
+
+function filteredAdminProducts() {
+  const q = productsState.search.trim().toLowerCase();
+  return state.products.filter((p) => {
+    if (productsState.category !== 'all' && p.categoryId !== productsState.category) return false;
+    if (!q) return true;
+    return p.name.toLowerCase().includes(q) || String(p.sku || '').toLowerCase().includes(q) || categoryName(p.categoryId).toLowerCase().includes(q);
+  });
+}
+
+function renderProductsBody() {
+  const body = $('#productsBody');
+  if (!body) return;
+  const list = filteredAdminProducts();
+  const count = $('#productsCount');
+  if (count) count.textContent = list.length + ' of ' + state.products.length;
+  if (!list.length) {
+    body.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">${ICONS.package}</div>
+      <h3>${state.products.length ? 'No products match' : 'Nothing on the menu yet'}</h3>
+      <p>${state.products.length ? 'Try a different search or category filter.' : 'Add your first product and it will be ready to sell at the register.'}</p>
+      <button class="btn btn-primary btn-sm" data-action="${state.products.length ? 'clear-products-filter' : 'product-add'}">${state.products.length ? 'Clear filters' : ICONS.plus + ' Add product'}</button>
+    </div>`;
+    return;
+  }
+  const inventoryValue = list.reduce((sum, p) => sum + p.price * (p.stock === null || p.stock === undefined ? 0 : Number(p.stock)), 0);
+  body.innerHTML = `<div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        ${list.map((p) => {
+          const unlimited = p.stock === null || p.stock === undefined;
+          const stock = unlimited ? null : Number(p.stock);
+          const isLow = stock !== null && stock <= LOW_STOCK;
+          const isOut = stock !== null && stock <= 0;
+          const variants = productVariants(p);
+          const priceText = variants.length
+            ? money(Math.min(...variants.map((v) => Number(v.price)))) + ' – ' + money(Math.max(...variants.map((v) => Number(v.price))))
+            : money(p.price);
+          return `<tr>
+            <td><div class="product-cell">
+              <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '🛍️')}</span>
+              <div><strong>${esc(p.name)}</strong><span>${esc(p.sku || '—')}</span>
+                <span class="product-mobile-meta">${esc(categoryName(p.categoryId))} · <b>${priceText}</b> · ${unlimited ? 'Unlimited' : stock + ' left'}${isOut ? ' · Sold out' : isLow ? ' · Low stock' : ''}</span>
+              </div>
+            </div></td>
+            <td><span class="badge badge-neutral">${esc(categoryName(p.categoryId))}</span></td>
+            <td class="cell-strong">${priceText}${variants.length ? '<span class="cell-muted" style="display:block;font-weight:500">Small / Large</span>' : ''}</td>
+            <td>${unlimited
+              ? '<span class="badge badge-neutral">Unlimited</span>'
+              : `<div class="stock-cell">${isLow ? '<span class="low-dot"></span>' : ''}<span class="stock-num">${stock}</span><span class="cell-muted">left</span></div>`}</td>
+            <td><span class="badge ${isOut ? 'badge-out' : isLow ? 'badge-low' : 'badge-ok'}">${isOut ? 'Sold out' : isLow ? 'Low stock' : 'In stock'}</span></td>
+            <td><div class="row-actions">
+              <button class="row-btn" data-action="product-edit" data-id="${esc(p.id)}" title="Edit product">${ICONS.edit}</button>
+              <button class="row-btn danger" data-action="product-delete" data-id="${esc(p.id)}" title="Delete product">${ICONS.trash}</button>
+            </div></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>
+  <div class="orders-summary">
+    <span><b>${list.length}</b> product${list.length === 1 ? '' : 's'} shown</span>
+    <span>Stock value <b>${money(inventoryValue)}</b></span>
+    <span>Low stock <b>${list.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= LOW_STOCK).length}</b></span>
+  </div>`;
+}
+
+function openProductModal(productId) {
+  const existing = productId ? getProduct(productId) : null;
+  const p = existing || {
+    name: '', categoryId: state.categories[0] ? state.categories[0].id : '', price: '', stock: 10, sku: '',
+    emoji: '🛍️', color: PRODUCT_COLORS[state.products.length % PRODUCT_COLORS.length]
+  };
+  const isUnlimited = p.stock === null || p.stock === undefined;
+  const emoji = p.emoji || '🛍️';
+  const color = p.color || PRODUCT_COLORS[0];
+  const sizes = productHasSizes(p);
+  const sizeVariants = productVariants(p);
+  const smallPrice = sizes ? (sizeVariants.find((v) => v.id === 'small' || v.label.toLowerCase() === 'small') || sizeVariants[0]).price : '';
+  const largePrice = sizes ? (sizeVariants.find((v) => v.id === 'large' || v.label.toLowerCase() === 'large') || sizeVariants[1]).price : '';
+  openModal(modalShell(existing ? 'Edit product' : 'Add a product', `
+    <form data-form="product" data-id="${esc(existing ? existing.id : '')}">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="productName">Product name</label>
+              <input class="input" id="productName" name="name" value="${esc(p.name)}" placeholder="e.g. Caramel Latte" maxlength="60" autofocus required />
+            </div>
+            <div class="field">
+              <label for="productCategory">Category</label>
+              <select class="select" id="productCategory" name="categoryId">
+                ${state.categories.map((c) => `<option value="${esc(c.id)}" ${p.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="productSku">SKU / barcode <span class="field-hint" style="font-weight:400">(optional)</span></label>
+              <input class="input" id="productSku" name="sku" value="${esc(p.sku || '')}" placeholder="Auto-generated" maxlength="24" />
+            </div>
+            <div class="field" id="productPriceField">
+              <label for="productPrice">Price</label>
+              <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productPrice" name="price" type="number" min="0" step="0.01" value="${p.price === '' ? '' : Number(p.price).toFixed(2)}" placeholder="0.00" required /></div>
+            </div>
+            <div class="field">
+              <label for="productStock">Stock quantity</label>
+              <input class="input" id="productStock" name="stock" type="number" min="0" step="1" value="${isUnlimited ? '' : p.stock}" ${isUnlimited ? 'disabled' : ''} />
+              <label class="checkbox" style="margin-top:2px"><input type="checkbox" id="productUnlimited" name="unlimited" ${isUnlimited ? 'checked' : ''} /> <span>Unlimited (made to order)</span></label>
+            </div>
+            <div class="field full">
+              <label class="checkbox"><input type="checkbox" id="productSizes" name="sizes" ${sizes ? 'checked' : ''} /> <span>Sell this product in Small &amp; Large sizes</span></label>
+              <p class="field-hint" style="margin:0">One product, two prices. Staff will choose a size when adding it to an order.</p>
+            </div>
+            <div class="field full" id="productSizeFields" ${sizes ? '' : 'hidden'}>
+              <div class="field-row">
+                <div class="field">
+                  <label for="productSmallPrice">Small price</label>
+                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productSmallPrice" name="smallPrice" type="number" min="0" step="0.01" value="${smallPrice === '' ? '' : Number(smallPrice).toFixed(2)}" placeholder="0.00" ${sizes ? 'required' : ''} /></div>
+                </div>
+                <div class="field">
+                  <label for="productLargePrice">Large price</label>
+                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productLargePrice" name="largePrice" type="number" min="0" step="0.01" value="${largePrice === '' ? '' : Number(largePrice).toFixed(2)}" placeholder="0.00" ${sizes ? 'required' : ''} /></div>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Product icon</label>
+              <div class="emoji-field">
+                <span class="emoji-preview" id="productEmojiPreview" style="background:${hexToRgba(color, 0.14)}">${esc(emoji)}</span>
+                <input class="input" id="productEmoji" name="emoji" value="${esc(emoji)}" maxlength="8" placeholder="Emoji" />
+              </div>
+              <div class="emoji-suggest">
+                ${EMOJI_CHOICES.slice(0, 16).map((e) => `<button type="button" data-action="pick-emoji" data-emoji="${e}">${e}</button>`).join('')}
+              </div>
+            </div>
+            <div class="field full">
+              <label>Tile color</label>
+              <input type="hidden" id="productColor" name="color" value="${esc(color)}" />
+              <div class="color-row">
+                ${PRODUCT_COLORS.map((c) => `<button type="button" class="color-btn ${c === color ? 'active' : ''}" data-action="pick-color" data-color="${c}" style="background:${c}" aria-label="Select color"></button>`).join('')}
+              </div>
+            </div>
+          </div>
+          <p class="form-error" id="productFormError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        ${existing ? `<button type="button" class="btn btn-danger" data-action="product-delete" data-id="${esc(existing.id)}" style="margin-right:auto">${ICONS.trash} Delete</button>` : ''}
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${existing ? 'Save changes' : ICONS.plus + ' Add product'}</button>
+      </div>
+    </form>`), 'modal-lg');
+  const unlimited = $('#productUnlimited');
+  if (unlimited) {
+    unlimited.addEventListener('change', () => {
+      const stock = $('#productStock');
+      stock.disabled = unlimited.checked;
+      if (unlimited.checked) stock.value = '';
+      else if (!stock.value) stock.value = '0';
+    });
+  }
+  const syncSizeFields = () => {
+    const toggle = $('#productSizes');
+    if (!toggle) return;
+    const on = toggle.checked;
+    const priceField = $('#productPriceField');
+    if (priceField) priceField.hidden = on;
+    const sizeFields = $('#productSizeFields');
+    if (sizeFields) sizeFields.hidden = !on;
+    const priceInput = $('#productPrice');
+    if (priceInput) priceInput.required = !on;
+    const smallInput = $('#productSmallPrice');
+    const largeInput = $('#productLargePrice');
+    if (smallInput) smallInput.required = on;
+    if (largeInput) largeInput.required = on;
+  };
+  const sizeToggle = $('#productSizes');
+  if (sizeToggle) sizeToggle.addEventListener('change', syncSizeFields);
+  syncSizeFields();
+  const emojiInput = $('#productEmoji');
+  if (emojiInput) emojiInput.addEventListener('input', () => {
+    const preview = $('#productEmojiPreview');
+    if (preview) preview.textContent = emojiInput.value || '🛍️';
+  });
+}
+
+function saveProduct(form) {
+  const id = form.dataset.id;
+  const formData = new FormData(form);
+  const name = String(formData.get('name') || '').trim();
+  const categoryId = String(formData.get('categoryId') || '');
+  const hasSizes = formData.get('sizes') === 'on';
+  const singlePrice = Number(formData.get('price'));
+  const smallPrice = Number(formData.get('smallPrice'));
+  const largePrice = Number(formData.get('largePrice'));
+  const skuRaw = String(formData.get('sku') || '').trim();
+  const emoji = String(formData.get('emoji') || '').trim() || '🛍️';
+  const color = String(formData.get('color') || PRODUCT_COLORS[0]);
+  const unlimited = formData.get('unlimited') === 'on';
+  const stock = unlimited ? null : Math.max(0, Math.floor(Number(formData.get('stock')) || 0));
+  const error = $('#productFormError');
+  if (!name) { if (error) error.textContent = 'Product name is required.'; return; }
+  if (!categoryId || !state.categories.some((c) => c.id === categoryId)) { if (error) error.textContent = 'Choose a valid category.'; return; }
+  if (hasSizes) {
+    if (!Number.isFinite(smallPrice) || smallPrice < 0) { if (error) error.textContent = 'Enter a valid Small price of zero or more.'; return; }
+    if (!Number.isFinite(largePrice) || largePrice < 0) { if (error) error.textContent = 'Enter a valid Large price of zero or more.'; return; }
+  } else if (!Number.isFinite(singlePrice) || singlePrice < 0) {
+    if (error) error.textContent = 'Enter a valid price of zero or more.'; return;
+  }
+  const duplicateSku = skuRaw && state.products.some((p) => p.id !== id && String(p.sku || '').toLowerCase() === skuRaw.toLowerCase());
+  if (duplicateSku) { if (error) error.textContent = 'That SKU is already used by another product.'; return; }
+  const existing = id ? getProduct(id) : null;
+  let autoSku = 'PRD-' + String(1000 + state.products.length + 1).slice(-4);
+  let skuSeed = state.products.length + 1;
+  while (state.products.some((p) => p.id !== id && String(p.sku || '').toLowerCase() === autoSku.toLowerCase())) {
+    skuSeed += 1;
+    autoSku = 'PRD-' + String(1000 + skuSeed).slice(-4);
+  }
+  const product = {
+    id: existing ? existing.id : uid('prd'),
+    name,
+    categoryId,
+    price: round2(hasSizes ? Math.min(smallPrice, largePrice) : singlePrice),
+    stock,
+    sku: skuRaw || (existing && existing.sku) || autoSku,
+    emoji,
+    color
+  };
+  if (hasSizes) {
+    product.variants = [
+      { id: 'small', label: 'Small', price: round2(smallPrice) },
+      { id: 'large', label: 'Large', price: round2(largePrice) }
+    ];
+  }
+  if (existing) {
+    Object.assign(existing, product);
+    if (!hasSizes) delete existing.variants;
+  } else {
+    state.products.push(product);
+  }
+  persistState();
+  closeModal();
+  renderProductsPage();
+  toast(existing ? 'Product updated' : 'Product added', 'success');
+}
+
+function requestDeleteProduct(productId) {
+  const p = getProduct(productId);
+  if (!p) return;
+  const inCart = session.cart.some((i) => i.productId === p.id);
+  confirmDialog({
+    title: 'Delete “' + p.name + '”?',
+    message: 'The product will be removed from the register' + (inCart ? ' and from the current cart' : '') + '. Past orders and receipts are not affected.',
+    confirmText: 'Delete product',
+    onConfirm: () => {
+      state.products = state.products.filter((x) => x.id !== p.id);
+      session.cart = session.cart.filter((i) => i.productId !== p.id);
+      if (!session.cart.length) { session.discount = null; session.note = ''; }
+      saveCartSession();
+      persistState();
+      renderProductsPage();
+      toast('Product deleted', 'info');
+    }
+  });
+}
+
+function openCategoriesModal() {
+  openModal(modalShell('Categories', `
+    <div class="modal-body">
+      <div class="category-list">
+        ${state.categories.map((c) => {
+          const count = state.products.filter((p) => p.categoryId === c.id).length;
+          return `<div class="category-row">
+            <span class="cat-name">${esc(c.name)}</span>
+            <span class="cat-count">${count} item${count === 1 ? '' : 's'}</span>
+            <button class="row-btn danger" data-action="category-delete" data-id="${esc(c.id)}" ${count ? 'disabled title="Move or delete its products first"' : ''} aria-label="Delete category">${ICONS.trash}</button>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="category-add">
+        <input class="input" id="newCategoryName" placeholder="New category name" maxlength="30" autofocus />
+        <button class="btn btn-primary" data-action="category-add">${ICONS.plus} Add</button>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Done</button></div>`), 'modal-sm');
+}
+
+function addCategory() {
+  const input = $('#newCategoryName');
+  if (!input) return;
+  const name = input.value.trim();
+  if (!name) { toast('Enter a category name.', 'error'); return; }
+  if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast('That category already exists.', 'error'); return; }
+  state.categories.push({ id: uid('cat'), name });
+  persistState();
+  renderCategoriesRefresh();
+  toast('Category added', 'success');
+}
+
+function deleteCategory(id) {
+  const category = state.categories.find((c) => c.id === id);
+  if (!category) return;
+  const count = state.products.filter((p) => p.categoryId === id).length;
+  if (count) { toast('Move or delete its products first.', 'error'); return; }
+  if (state.categories.length <= 1) { toast('Keep at least one category.', 'error'); return; }
+  state.categories = state.categories.filter((c) => c.id !== id);
+  if (posCategory === id) posCategory = 'all';
+  if (productsState.category === id) productsState.category = 'all';
+  persistState();
+  renderCategoriesRefresh();
+  toast('Category deleted', 'info');
+}
+
+function renderCategoriesRefresh() {
+  openCategoriesModal();
+  renderProductsPage();
+}
+
+/* ============================================================
+   STAFF
+   ============================================================ */
+function staffStats(staffId) {
+  const orders = state.orders.filter((o) => !o.refunded && o.staff && o.staff.id === staffId);
+  return {
+    count: orders.length,
+    revenue: orders.reduce((sum, o) => sum + o.total, 0)
+  };
+}
+
+function renderStaffPage() {
+  const page = $('#staffPage');
+  if (!page) return;
+  const active = state.staff.filter((s) => s.active !== false).length;
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Your team</h2><p>${active} active staff member${active === 1 ? '' : 's'} · head managers and managers run the store and review attendance; cashiers take orders and clock in on Attendance.</p></div>
+      <div class="toolbar-actions">
+        <button class="btn btn-primary" data-action="staff-add">${ICONS.plus} Add staff member</button>
+      </div>
+    </div>
+    <div class="staff-grid">
+      ${state.staff.map((s) => {
+        const stats = staffStats(s.id);
+        const inactive = s.active === false;
+        const shift = staffShift(s);
+        const att = staffAttendanceSummary(s.id);
+        const roleClass = s.role === 'head' ? 'badge-role badge-role-head' : s.role === 'manager' ? 'badge-role badge-role-manager' : 'badge-role';
+        return `<div class="card staff-card ${inactive ? 'inactive' : ''}">
+          <div class="staff-top">
+            <span class="avatar staff-avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+            <div class="staff-identity">
+              <strong>${esc(s.name)} ${session.staff.id === s.id ? '<span class="cell-muted">(you)</span>' : ''}</strong>
+              <span class="badge ${inactive ? 'badge-inactive' : roleClass}">${inactive ? 'Inactive' : esc(roleLabel(s.role))}</span>
+            </div>
+          </div>
+          <div class="staff-stats">
+            <div class="staff-stat"><span>Orders</span><strong>${stats.count}</strong></div>
+            <div class="staff-stat"><span>Net sales</span><strong>${money(stats.revenue)}</strong></div>
+          </div>
+          ${s.role === 'cashier' ? `<div class="staff-shift-line">${ICONS.clock}<span>${shift ? 'Shift ' + esc(shift.start) + '–' + esc(shift.end) : 'No shift hours set'}</span><span class="staff-att-dot" aria-hidden="true">·</span><span>${att.total ? att.onTime + '/' + att.total + ' on time (30d)' : 'No attendance yet'}</span></div>` : ''}
+          <div class="staff-actions">
+            <button class="btn btn-ghost btn-sm" data-action="staff-edit" data-id="${esc(s.id)}">${ICONS.edit} Edit</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="card card-pad" style="margin-top:15px;display:flex;gap:12px;align-items:flex-start">
+      <span class="kpi-icon" style="flex:none">${ICONS.lock}</span>
+      <div><strong style="font-size:12.5px">Keep PINs private</strong><p class="field-hint" style="margin-top:3px">Staff sign in with a 4-digit PIN. Use unique PINs, change them when someone leaves, and keep at least one active head manager or manager account. Deactivating a staff member blocks new sign-ins but keeps their sales history and attendance notes.</p></div>
+    </div>`;
+}
+
+function staffAttendanceSummary(staffId) {
+  const today = todayKey();
+  const since = dateKey(localDateOffset(29));
+  const member = getStaff(staffId);
+  let onTime = 0, late = 0, early = 0, total = 0;
+  Object.keys(state.attendance.days).forEach((date) => {
+    if (date < since || date > today) return;
+    const entry = state.attendance.days[date][staffId];
+    if (!entry) return;
+    const rating = entry.rating || suggestedAttendanceRating(member, entry, date);
+    if (!rating) return;
+    total += 1;
+    if (rating === 'on-time') onTime += 1;
+    else if (rating === 'late' || rating === 'late-early') late += 1;
+    else if (rating === 'early') early += 1;
+  });
+  return { onTime, late, early, total };
+}
+
+function openStaffModal(staffId) {
+  const existing = staffId ? getStaff(staffId) : null;
+  const s = existing || { name: '', role: 'cashier', pin: '', active: true, color: PRODUCT_COLORS[state.staff.length % PRODUCT_COLORS.length], shiftStart: '', shiftEnd: '' };
+  const isSelf = existing && session.staff.id === existing.id;
+  openModal(modalShell(existing ? 'Edit staff member' : 'Add staff member', `
+    <form data-form="staff" data-id="${esc(existing ? existing.id : '')}">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="staffName">Full name</label>
+              <input class="input" id="staffName" name="name" value="${esc(s.name)}" placeholder="e.g. Riley Chen" maxlength="50" autofocus required />
+            </div>
+            <div class="field">
+              <label for="staffRole">Role</label>
+              <select class="select" id="staffRole" name="role" ${isSelf ? 'disabled' : ''}>
+                <option value="cashier" ${s.role === 'cashier' ? 'selected' : ''}>Cashier — POS, daily tasks, attendance</option>
+                <option value="manager" ${s.role === 'manager' ? 'selected' : ''}>Manager — full store access and reviews</option>
+                <option value="head" ${s.role === 'head' ? 'selected' : ''}>Head Manager — full access and attendance sign-off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="staffPin">4-digit PIN</label>
+              <input class="input" id="staffPin" name="pin" value="${esc(s.pin || '')}" inputmode="numeric" pattern="\\d{4}" maxlength="4" placeholder="••••" autocomplete="off" required />
+            </div>
+            <div class="field">
+              <label for="staffShiftStart">Shift start <span class="field-hint" style="font-weight:400">(optional)</span></label>
+              <input class="input" id="staffShiftStart" name="shiftStart" type="time" value="${esc(s.shiftStart || '')}" />
+            </div>
+            <div class="field">
+              <label for="staffShiftEnd">Shift end <span class="field-hint" style="font-weight:400">(optional)</span></label>
+              <input class="input" id="staffShiftEnd" name="shiftEnd" type="time" value="${esc(s.shiftEnd || '')}" />
+            </div>
+            <div class="field full">
+              <label>Avatar color</label>
+              <input type="hidden" id="staffColor" name="color" value="${esc(s.color)}" />
+              <div class="color-row">
+                ${PRODUCT_COLORS.map((c) => `<button type="button" class="color-btn ${c === s.color ? 'active' : ''}" data-action="pick-staff-color" data-color="${c}" style="background:${c}" aria-label="Select color"></button>`).join('')}
+              </div>
+            </div>
+            <div class="field full"><p class="field-hint" style="margin:0">Shift hours are used to suggest a late / early / on-time rating when a cashier clocks in and out. You can still rate any shift manually.</p></div>
+            ${!isSelf ? `<div class="field full"><label class="checkbox"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''} /> <span>Active — can sign in and take orders</span></label></div>` : ''}
+          </div>
+          <p class="field-hint">${existing ? 'Changing a PIN signs this person in with the new code immediately.' : 'Share the PIN privately with your team member.'}</p>
+          <p class="form-error" id="staffFormError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${existing ? 'Save changes' : ICONS.plus + ' Add staff'}</button>
+      </div>
+    </form>`), 'modal-lg');
+  const pinInput = $('#staffPin');
+  if (pinInput) pinInput.addEventListener('input', () => { pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 4); });
+}
+
+function saveStaff(form) {
+  const id = form.dataset.id;
+  const formData = new FormData(form);
+  const existing = id ? getStaff(id) : null;
+  const isSelf = existing && session.staff.id === existing.id;
+  const name = String(formData.get('name') || '').trim();
+  const roleRaw = String(formData.get('role') || 'cashier');
+  const role = isSelf ? existing.role : (roleRaw === 'head' ? 'head' : roleRaw === 'manager' ? 'manager' : 'cashier');
+  const pin = String(formData.get('pin') || '').trim();
+  const color = String(formData.get('color') || PRODUCT_COLORS[0]);
+  const active = isSelf ? true : formData.get('active') === 'on';
+  const shiftStartRaw = String(formData.get('shiftStart') || '').trim();
+  const shiftEndRaw = String(formData.get('shiftEnd') || '').trim();
+  const shiftStart = cleanTimeHHMM(shiftStartRaw);
+  const shiftEnd = cleanTimeHHMM(shiftEndRaw);
+  const error = $('#staffFormError');
+  if (!name) { if (error) error.textContent = 'Name is required.'; return; }
+  if (!/^\d{4}$/.test(pin)) { if (error) error.textContent = 'PIN must be exactly 4 digits.'; return; }
+  if ((shiftStartRaw && !shiftStart) || (shiftEndRaw && !shiftEnd)) { if (error) error.textContent = 'Enter shift times as HH:MM.'; return; }
+  if ((shiftStart && !shiftEnd) || (!shiftStart && shiftEnd)) { if (error) error.textContent = 'Set both a shift start and end time, or leave both blank.'; return; }
+  if (shiftStart && shiftEnd && shiftEnd <= shiftStart) { if (error) error.textContent = 'Shift end must be after the shift start (overnight shifts are not supported).'; return; }
+  if (state.staff.some((s) => s.id !== id && s.active !== false && String(s.pin) === pin)) {
+    if (error) error.textContent = 'That PIN is already used by another active staff member.'; return;
+  }
+  if (existing && isManagerRole(existing.role) && existing.active !== false) {
+    const otherManagers = state.staff.filter((s) => s.id !== existing.id && isManagerRole(s.role) && s.active !== false);
+    if (!otherManagers.length && (!isManagerRole(role) || !active)) {
+      if (error) error.textContent = 'Keep at least one active head manager or manager account.'; return;
+    }
+  }
+  const staff = {
+    id: existing ? existing.id : uid('stf'),
+    name,
+    role,
+    pin,
+    color,
+    active
+  };
+  if (shiftStart && shiftEnd) { staff.shiftStart = shiftStart; staff.shiftEnd = shiftEnd; }
+  if (existing) {
+    Object.assign(existing, staff);
+    if (shiftStart && shiftEnd) {
+      existing.shiftStart = shiftStart;
+      existing.shiftEnd = shiftEnd;
+    } else {
+      delete existing.shiftStart;
+      delete existing.shiftEnd;
+    }
+    if (isSelf) {
+      session.staff = { ...existing };
+      renderShell();
+    }
+  } else {
+    state.staff.push(staff);
+  }
+  persistState();
+  closeModal();
+  renderStaffPage();
+  toast(existing ? 'Staff member updated' : 'Staff member added', 'success');
+}
+
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+function renderSettingsPage() {
+  const page = $('#settingsPage');
+  if (!page) return;
+  const s = state.settings;
+  const sizeKB = Math.max(0.1, new Blob([JSON.stringify(state)]).size / 1024).toFixed(1);
+  const low = state.products.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= LOW_STOCK).length;
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Store settings</h2><p>Set up your store, tax and receipts. Changes are saved on this device.</p></div>
+      <div class="toolbar-actions">
+        <button type="submit" form="settingsForm" class="btn btn-primary">${ICONS.check} Save changes</button>
+      </div>
+    </div>
+
+    <form id="settingsForm" data-form="settings" class="settings-grid">
+      <div class="settings-col">
+        <div class="card form-card">
+          <h3>Store details</h3>
+          <p class="form-desc">Shown on receipts and the sign-in screen.</p>
+          <div class="form-stack">
+            <div class="field">
+              <label for="setStoreName">Store name</label>
+              <input class="input" id="setStoreName" name="storeName" value="${esc(s.storeName)}" maxlength="50" required />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="setPhone">Phone</label>
+                <input class="input" id="setPhone" name="phone" value="${esc(s.phone)}" maxlength="30" />
+              </div>
+              <div class="field">
+                <label for="setCurrency">Currency symbol</label>
+                <input class="input" id="setCurrency" name="currency" value="${esc(s.currency)}" maxlength="3" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="setAddress">Address</label>
+              <textarea class="textarea" id="setAddress" name="address" maxlength="160" rows="2">${esc(s.address)}</textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card form-card">
+          <h3>Checkout &amp; receipts</h3>
+          <p class="form-desc">Tax is calculated on the discounted subtotal.</p>
+          <div class="form-stack">
+            <div class="field-row">
+              <div class="field">
+                <label for="setTax">Tax rate (%)</label>
+                <input class="input" id="setTax" name="taxRate" type="number" min="0" max="100" step="0.01" value="${esc(s.taxRate)}" required />
+              </div>
+              <div class="field">
+                <label>Demo access</label>
+                <label class="checkbox" style="padding-top:8px">
+                  <input type="checkbox" name="showDemoHints" ${s.showDemoHints ? 'checked' : ''} />
+                  <span>Show demo PIN hints on sign-in</span>
+                </label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="setFooter">Receipt footer</label>
+              <textarea class="textarea" id="setFooter" name="receiptFooter" maxlength="240" rows="2">${esc(s.receiptFooter)}</textarea>
+              <p class="field-hint">Appears at the bottom of printed receipts.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-col">
+        <div class="card form-card">
+          <h3>Appearance</h3>
+          <p class="form-desc">Pick the look your team prefers. Applies instantly.</p>
+          <div class="theme-options">
+            <label class="theme-option">
+              <input type="radio" name="theme" value="light" ${s.theme !== 'dark' ? 'checked' : ''} />
+              <div class="theme-preview theme-light">
+                <div class="theme-screen"><div class="ts-side"></div><div class="ts-main"><div class="ts-line"></div><div class="ts-line short"></div><div class="ts-grid"><i style="height:40%"></i><i style="height:70%"></i><i style="height:55%"></i></div></div></div>
+              </div>
+              <div class="theme-label"><span>Light</span><span class="radio-dot"></span></div>
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="theme" value="dark" ${s.theme === 'dark' ? 'checked' : ''} />
+              <div class="theme-preview theme-dark">
+                <div class="theme-screen"><div class="ts-side"></div><div class="ts-main"><div class="ts-line"></div><div class="ts-line short"></div><div class="ts-grid"><i style="height:60%"></i><i style="height:35%"></i><i style="height:85%"></i></div></div></div>
+              </div>
+              <div class="theme-label"><span>Dark</span><span class="radio-dot"></span></div>
+            </label>
+          </div>
+        </div>
+
+        <div class="card form-card">
+          <h3>Store snapshot</h3>
+          <p class="form-desc">Everything is stored locally in this browser.</p>
+          <div class="about-line"><span>Products</span><b>${state.products.length}</b></div>
+          <div class="about-line"><span>Low stock items</span><b>${low}</b></div>
+          <div class="about-line"><span>Orders recorded</span><b>${state.orders.length}</b></div>
+          <div class="about-line"><span>Staff accounts</span><b>${state.staff.length}</b></div>
+          <div class="about-line"><span>Cup-count days</span><b>${Object.values(state.daily.days).filter((d) => d && d.cups).length}</b></div>
+          <div class="about-line"><span>Checklist tasks</span><b>${state.daily.checklist.length}</b></div>
+          <div class="about-line"><span>Attendance entries</span><b>${allAttendanceEntries().length}</b></div>
+          <div class="about-line"><span>MN POS version</span><b>v${APP_VERSION}</b></div>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="help" style="margin-top:14px;width:100%">${ICONS.search} View keyboard shortcuts</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="card form-card" style="margin-top:15px">
+      <h3>Data &amp; backup</h3>
+      <p class="form-desc">Your sales data lives on this device. Download a backup regularly — clearing browser data will erase it.</p>
+      <div class="data-action">
+        <div class="data-action-info"><strong>Export backup</strong><span>Download all products, staff, settings, orders, cup counts, checklists, attendance and notes as a JSON file.</span></div>
+        <button class="btn btn-ghost btn-sm" data-action="export-backup">${ICONS.download} Export</button>
+      </div>
+      <div class="data-action">
+        <div class="data-action-info"><strong>Restore backup</strong><span>Replace everything on this device with a previous MN POS backup.</span></div>
+        <button class="btn btn-ghost btn-sm" data-action="import-backup">${ICONS.upload} Restore</button>
+      </div>
+      <div class="data-action">
+        <div class="data-action-info"><strong>Clear sales history</strong><span>Delete all ${state.orders.length} order${state.orders.length === 1 ? '' : 's'} and reset receipt numbering. Products, staff, settings, cup counts, checklists, attendance and notes stay.</span></div>
+        <button class="btn btn-ghost btn-sm" data-action="clear-sales" style="color:var(--danger)">${ICONS.trash} Clear</button>
+      </div>
+      <div class="data-action">
+        <div class="data-action-info"><strong>Reset to demo store</strong><span>Wipe everything and restore the original demo products, team and sample sales.</span></div>
+        <button class="btn btn-danger btn-sm" data-action="factory-reset">Reset</button>
+      </div>
+      <div class="storage-meter"><span>Local storage used</span><span><b>${sizeKB} KB</b> · saved automatically</span></div>
+    </div>`;
+}
+
+function saveSettings(form) {
+  const data = new FormData(form);
+  const storeName = String(data.get('storeName') || '').trim();
+  const currency = String(data.get('currency') || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
+  const taxRate = Number(data.get('taxRate'));
+  if (!storeName) { toast('Store name cannot be empty.', 'error'); return; }
+  if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) { toast('Tax rate must be between 0 and 100.', 'error'); return; }
+  state.settings = {
+    ...state.settings,
+    storeName,
+    address: String(data.get('address') || '').trim(),
+    phone: String(data.get('phone') || '').trim(),
+    currency,
+    taxRate: round2(taxRate),
+    receiptFooter: String(data.get('receiptFooter') || '').trim(),
+    showDemoHints: data.get('showDemoHints') === 'on',
+    theme: String(data.get('theme') || state.settings.theme) === 'dark' ? 'dark' : 'light'
+  };
+  persistState();
+  applyTheme(state.settings.theme);
+  renderShell();
+  renderSettingsPage();
+  toast('Settings saved', 'success');
+}
+
+function exportBackup() {
+  const payload = { app: 'mn-pos', version: APP_VERSION, exportedAt: new Date().toISOString(), data: state };
+  downloadFile(JSON.stringify(payload, null, 2), 'mn-pos-backup-' + new Date().toISOString().slice(0, 10) + '.json', 'application/json');
+  toast('Backup downloaded', 'success');
+}
+
+async function handleImportFile(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (err) {
+    toast('That file is not valid JSON.', 'error');
+    return;
+  }
+  const data = parsed && parsed.data ? parsed.data : parsed;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.staff) || !Array.isArray(data.products) || !Array.isArray(data.categories) || !Array.isArray(data.orders) || !data.settings) {
+    toast('That does not look like an MN POS backup.', 'error');
+    return;
+  }
+  const dailyDayCount = data.daily && data.daily.days && typeof data.daily.days === 'object'
+    ? Object.values(data.daily.days).filter((d) => d && d.cups).length : 0;
+  const attendanceDayCount = data.attendance && data.attendance.days && typeof data.attendance.days === 'object'
+    ? Object.keys(data.attendance.days).length : 0;
+  confirmDialog({
+    title: 'Restore this backup?',
+    message: 'This replaces everything on this device with <b>' + data.products.length + ' products</b>, <b>' + data.staff.length + ' staff</b>, <b>' + data.orders.length + ' orders</b>, <b>' + dailyDayCount + ' cup-count day' + (dailyDayCount === 1 ? '' : 's') + '</b> and <b>' + attendanceDayCount + ' attendance day' + (attendanceDayCount === 1 ? '' : 's') + '</b>. You will be signed out.',
+    confirmText: 'Restore backup',
+    onConfirm: () => {
+      state = normalizeState(data);
+      persistState();
+      storage.sessionRemove(CART_KEY);
+      location.reload();
+    }
+  });
+}
+
+/* ============================================================
+   REPORTS
+   ============================================================ */
+const REPORT_LABELS = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+
+function reportOrders(range) {
+  const start = rangeStart(range);
+  return state.orders.filter((o) => new Date(o.createdAt) >= start);
+}
+
+function reportBucketData(range, orders) {
+  const buckets = [];
+  if (range === 'today') {
+    const labels = ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'];
+    for (let i = 0; i < 8; i++) buckets.push({ label: labels[i], fullLabel: labels[i], value: 0 });
+    orders.forEach((o) => {
+      const h = new Date(o.createdAt).getHours();
+      buckets[Math.min(7, Math.floor(h / 3))].value += o.total;
+    });
+  } else if (range === '7d') {
+    const start = startOfToday();
+    start.setDate(start.getDate() - 6);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      buckets.push({
+        label: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        fullLabel: d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+        value: 0,
+        day: d.getTime()
+      });
+    }
+    orders.forEach((o) => {
+      const od = new Date(o.createdAt);
+      od.setHours(0, 0, 0, 0);
+      const diff = Math.round((od.getTime() - start.getTime()) / 86400000);
+      if (diff >= 0 && diff < 7) buckets[diff].value += o.total;
+    });
+  } else {
+    const start = startOfToday();
+    start.setDate(start.getDate() - 29);
+    for (let i = 0; i < 10; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i * 3);
+      const end = new Date(d);
+      end.setDate(end.getDate() + 2);
+      buckets.push({
+        label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        fullLabel: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' – ' + end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        value: 0,
+        day: d.getTime()
+      });
+    }
+    orders.forEach((o) => {
+      const od = new Date(o.createdAt);
+      od.setHours(0, 0, 0, 0);
+      const diff = Math.round((od.getTime() - start.getTime()) / 86400000);
+      const idx = Math.floor(diff / 3);
+      if (idx >= 0 && idx < 10) buckets[idx].value += o.total;
+    });
+  }
+  buckets.forEach((b) => { b.value = round2(b.value); });
+  return buckets;
+}
+
+function renderReportsPage() {
+  const page = $('#reportsPage');
+  if (!page) return;
+  const allInRange = reportOrders(reportRange);
+  const paid = allInRange.filter((o) => !o.refunded);
+  const refunded = allInRange.filter((o) => o.refunded);
+  const revenue = round2(paid.reduce((sum, o) => sum + o.total, 0));
+  const itemsSold = paid.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.qty, 0), 0);
+  const avg = paid.length ? revenue / paid.length : 0;
+  const refundTotal = round2(refunded.reduce((sum, o) => sum + o.total, 0));
+  const buckets = reportBucketData(reportRange, paid);
+  const maxBucket = Math.max(0, ...buckets.map((b) => b.value));
+  const chartEmpty = buckets.every((b) => b.value === 0);
+  const cashOrders = paid.filter((o) => o.payment && o.payment.method === 'cash');
+  const cardOrders = paid.filter((o) => !o.payment || o.payment.method === 'card');
+  const abaOrders = paid.filter((o) => o.payment && o.payment.method === 'aba');
+  const cashTotal = round2(cashOrders.reduce((s, o) => s + o.total, 0));
+  const cardTotal = round2(cardOrders.reduce((s, o) => s + o.total, 0));
+  const abaTotal = round2(abaOrders.reduce((s, o) => s + o.total, 0));
+  const mixTotal = cashTotal + cardTotal + abaTotal;
+  const cashPct = mixTotal ? Math.round(cashTotal / mixTotal * 100) : 0;
+  const cardPct = mixTotal ? Math.round(cardTotal / mixTotal * 100) : 0;
+  const abaPct = Math.max(0, 100 - cashPct - cardPct);
+  const mixGradient = mixTotal
+    ? `conic-gradient(var(--accent) 0 ${cashPct}%, var(--teal) ${cashPct}% ${cashPct + cardPct}%, var(--pink) ${cashPct + cardPct}% 100%)`
+    : 'conic-gradient(var(--surface-3) 0 100%)';
+
+  const productMap = new Map();
+  paid.forEach((o) => o.items.forEach((i) => {
+    const key = i.productId || i.name;
+    const entry = productMap.get(key) || { name: i.name, emoji: i.emoji, color: i.color, qty: 0, revenue: 0 };
+    entry.name = i.name;
+    entry.qty += i.qty;
+    entry.revenue += i.price * i.qty;
+    productMap.set(key, entry);
+  }));
+  const topProducts = Array.from(productMap.values()).sort((a, b) => b.qty - a.qty).slice(0, 5);
+
+  const staffMap = new Map();
+  paid.forEach((o) => {
+    const key = o.staff ? o.staff.id || o.staff.name : 'unknown';
+    const entry = staffMap.get(key) || { name: o.staff ? o.staff.name : 'Unknown', revenue: 0, count: 0, id: o.staff ? o.staff.id : null };
+    entry.revenue += o.total;
+    entry.count += 1;
+    staffMap.set(key, entry);
+  });
+  const staffRank = Array.from(staffMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+  const maxStaff = staffRank.length ? staffRank[0].revenue : 0;
+  const lowStock = state.products.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= LOW_STOCK)
+    .sort((a, b) => Number(a.stock) - Number(b.stock)).slice(0, 6);
+
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Store performance</h2><p>${REPORT_LABELS[reportRange]} · ${paid.length} paid order${paid.length === 1 ? '' : 's'}${refunded.length ? ' · ' + refunded.length + ' refunded' : ''}</p></div>
+      <div class="toolbar-actions">
+        <div class="segmented" aria-label="Report range">
+          <button class="${reportRange === 'today' ? 'active' : ''}" data-action="report-range" data-range="today">Today</button>
+          <button class="${reportRange === '7d' ? 'active' : ''}" data-action="report-range" data-range="7d">7 days</button>
+          <button class="${reportRange === '30d' ? 'active' : ''}" data-action="report-range" data-range="30d">30 days</button>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-action="report-export">${ICONS.download} Export</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="card kpi-card">
+        <span class="kpi-icon">${ICONS.wallet}</span>
+        <span class="kpi-label">Net sales</span>
+        <strong class="kpi-value">${money(revenue)}</strong>
+        <span class="kpi-sub">${refunded.length ? money(refundTotal) + ' refunded' : 'No refunds this period'}</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-icon green">${ICONS.receipt}</span>
+        <span class="kpi-label">Paid orders</span>
+        <strong class="kpi-value">${paid.length}</strong>
+        <span class="kpi-sub">${refunded.length ? refunded.length + ' refunded order' + (refunded.length === 1 ? '' : 's') : 'All orders completed'}</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-icon amber">${ICONS.trend}</span>
+        <span class="kpi-label">Average order</span>
+        <strong class="kpi-value">${money(avg)}</strong>
+        <span class="kpi-sub">Per paid order</span>
+      </div>
+      <div class="card kpi-card">
+        <span class="kpi-icon pink">${ICONS.package}</span>
+        <span class="kpi-label">Items sold</span>
+        <strong class="kpi-value">${itemsSold}</strong>
+        <span class="kpi-sub">Across ${paid.length} order${paid.length === 1 ? '' : 's'}</span>
+      </div>
+    </div>
+
+    <div class="reports-grid">
+      <div class="card chart-card">
+        <div class="card-head">
+          <div><h3>Revenue</h3><p>${REPORT_LABELS[reportRange]} · ${buckets.length} intervals</p></div>
+          <div class="chart-total"><span>Total</span>${money(revenue)}</div>
+        </div>
+        <div class="bar-chart">
+          ${buckets.map((b) => {
+            const h = maxBucket ? Math.max(2, b.value / maxBucket * 100) : 0;
+            return `<div class="chart-col" title="${esc(b.fullLabel)} — ${esc(money(b.value))}">
+              <div class="chart-bar-wrap"><div class="chart-bar ${b.value ? '' : 'zero'}" style="height:${h}%" data-value="${esc(money(b.value))}"></div></div>
+              <span class="chart-label">${esc(b.label)}</span>
+            </div>`;
+          }).join('')}
+          ${chartEmpty ? '<div class="chart-empty">No sales in this period yet</div>' : ''}
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head"><div><h3>Payment mix</h3><p>How customers paid</p></div></div>
+        <div class="donut-wrap">
+          <div class="donut" style="background:${mixGradient}">
+            <div class="donut-center"><span>Total</span><strong>${money(mixTotal)}</strong></div>
+          </div>
+          <div class="legend">
+            <div class="legend-row"><span class="legend-dot" style="background:var(--accent)"></span><span class="legend-name">Cash · ${cashOrders.length}</span><span class="legend-val">${money(cashTotal)}</span><span class="legend-pct">${cashPct}%</span></div>
+            <div class="legend-row"><span class="legend-dot" style="background:var(--teal)"></span><span class="legend-name">Card · ${cardOrders.length}</span><span class="legend-val">${money(cardTotal)}</span><span class="legend-pct">${cardPct}%</span></div>
+            <div class="legend-row"><span class="legend-dot" style="background:var(--pink)"></span><span class="legend-name">ABA · ${abaOrders.length}</span><span class="legend-val">${money(abaTotal)}</span><span class="legend-pct">${abaPct}%</span></div>
+          </div>
+        </div>
+        <p class="field-hint" style="margin-top:16px">Refunded orders are excluded from these totals.</p>
+      </div>
+    </div>
+
+    <div class="reports-grid-2">
+      <div class="card chart-card">
+        <div class="card-head"><div><h3>Top products</h3><p>Best sellers by units</p></div><span class="count-pill">${topProducts.length}</span></div>
+        ${topProducts.length ? `<div class="rank-list">
+          ${topProducts.map((p, i) => `<div class="rank-item">
+            <span class="rank-num">${i + 1}</span>
+            <div class="rank-main">
+              <div class="rank-top"><span class="rank-name">${esc(p.emoji || '')} ${esc(p.name)}</span><span class="rank-meta"><b>${p.qty}</b> sold · ${money(p.revenue)}</span></div>
+              <div class="progress"><i style="width:${Math.round(p.qty / topProducts[0].qty * 100)}%"></i></div>
+            </div>
+          </div>`).join('')}
+        </div>` : '<div class="mini-empty">No products sold in this period yet.<br>Sales will rank here automatically.</div>'}
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head"><div><h3>Team performance</h3><p>Sales by staff member</p></div><span class="count-pill">${staffRank.length}</span></div>
+        ${staffRank.length ? `<div class="rank-list">
+          ${staffRank.map((s) => {
+            const member = s.id ? getStaff(s.id) : null;
+            const color = member ? member.color : '#6366f1';
+            return `<div class="rank-item staff-rank">
+              <span class="avatar" style="background:${esc(color)}">${esc(initials(s.name))}</span>
+              <div class="rank-main">
+                <div class="rank-top"><span class="rank-name">${esc(s.name)}</span><span class="rank-meta"><b>${money(s.revenue)}</b> · ${s.count} order${s.count === 1 ? '' : 's'}</span></div>
+                <div class="progress"><i style="width:${maxStaff ? Math.max(4, Math.round(s.revenue / maxStaff * 100)) : 0}%"></i></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>` : '<div class="mini-empty">No team sales in this period yet.</div>'}
+      </div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-head">
+        <div><h3>Low stock</h3><p>Items at ${LOW_STOCK} units or fewer</p></div>
+        <button class="btn btn-ghost btn-sm" data-action="goto-products">${ICONS.package} Manage products</button>
+      </div>
+      ${lowStock.length ? `<div class="low-stock-list">
+        ${lowStock.map((p) => `<div class="low-stock-row">
+          <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '📦')}</span>
+          <span class="ls-name">${esc(p.name)}</span>
+          <span class="ls-count ${Number(p.stock) <= 0 ? 'out' : ''}">${Number(p.stock) <= 0 ? 'Sold out' : p.stock + ' left'}</span>
+        </div>`).join('')}
+      </div>` : '<div class="mini-empty">All tracked products are well stocked. 🎉</div>'}
+    </div>`;
+}
+
+/* ============================================================
+   DAILY OPERATIONS (cup counts + checklist)
+   ============================================================ */
+function personName(person, fallback) {
+  if (person && person.name) return person.name;
+  return fallback === undefined ? 'Staff' : fallback;
+}
+
+function dailyHistoryDays() {
+  return Object.values(state.daily.days)
+    .filter((d) => d && d.cups && d.cups.opening !== null && d.cups.opening !== undefined)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function taskListHTML(phaseId) {
+  const day = state.daily.days[todayKey()];
+  const tasks = state.daily.checklist.filter((t) => t.phase === phaseId);
+  if (!tasks.length) {
+    return `<div class="task-empty">
+      <span>${isManager() ? 'No tasks in this phase yet.' : 'No tasks have been added for this phase yet.'}</span>
+      ${isManager() ? `<button type="button" class="link-btn" data-action="checklist-manage">Add tasks</button>` : ''}
+    </div>`;
+  }
+  return `<div class="task-list">${tasks.map((task) => {
+    const entry = day && day.tasks ? day.tasks[task.id] : null;
+    const done = Boolean(entry);
+    return `<button type="button" class="task-row ${done ? 'done' : ''}" data-action="toggle-task" data-id="${esc(task.id)}" role="checkbox" aria-checked="${done ? 'true' : 'false'}">
+      <span class="task-check">${ICONS.check}</span>
+      <span class="task-body">
+        <span class="task-text">${esc(task.text)}</span>
+        ${done
+          ? `<span class="task-meta">Ticked by ${esc(personName(entry.by))}${entry.at ? ' · ' + esc(formatTime(entry.at)) : ''}</span>`
+          : '<span class="task-meta task-meta-idle">Tap to tick when finished</span>'}
+      </span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function phaseCardHTML(phase) {
+  const key = todayKey();
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  const math = cups ? cupMath(cups) : null;
+  const tasks = state.daily.checklist.filter((t) => t.phase === phase.id);
+  const doneCount = tasks.filter((t) => day && day.tasks && day.tasks[t.id]).length;
+  const icon = phase.id === 'opening' ? ICONS.sun : phase.id === 'handover' ? ICONS.swap : ICONS.moon;
+  let note = '';
+  if (phase.id === 'opening') {
+    note = cups ? `Opening count recorded: ${math.opening} cups` : 'Opening cup count not recorded yet';
+  } else if (phase.id === 'closing') {
+    note = !cups
+      ? 'Closing unlocks once the opening count is saved'
+      : (math.closed ? `Closing count recorded: ${math.closing} cups · ${math.used} cups used` : 'Closing cup count not recorded yet');
+  }
+  return `<div class="card phase-card" data-phase="${esc(phase.id)}">
+    <div class="phase-head">
+      <div class="phase-title">
+        <span class="phase-icon phase-icon-${esc(phase.id)}">${icon}</span>
+        <div><h3>${esc(phase.label)}</h3><p>${esc(phase.hint)}</p></div>
+      </div>
+      <span class="phase-count ${tasks.length && doneCount === tasks.length ? 'done' : ''}">${doneCount}/${tasks.length}</span>
+    </div>
+    <div class="phase-note">${esc(note)}</div>
+    ${taskListHTML(phase.id)}
+  </div>`;
+}
+
+function cupOpeningFormHTML(cups, editing) {
+  const openingVal = dailyState.drafts.opening !== null ? dailyState.drafts.opening : (cups ? cups.opening : '');
+  const sleevesVal = dailyState.drafts.sleeves !== null ? dailyState.drafts.sleeves : (cups ? cups.sleeves : 0);
+  return `<form data-form="cup-opening" class="cup-form" autocomplete="off">
+    <div class="cup-form-head">
+      <span class="cup-step">1</span>
+      <div><strong>${editing ? 'Edit opening count' : 'Record opening count'}</strong><p>${editing ? 'Correct a mistake before closing. Every change is logged.' : 'Count every cup on hand before the first sale of the day.'}</p></div>
+    </div>
+    <div class="field">
+      <label for="cupOpeningCount">Opening cups</label>
+      <div class="input-affix suffix"><span class="affix suffix">cups</span><input class="input" id="cupOpeningCount" name="opening" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(openingVal)}" autofocus /></div>
+    </div>
+    <div class="field">
+      <label for="cupOpeningSleeves">New sleeves opened this morning</label>
+      <div class="sleeve-stepper">
+        <button type="button" data-action="cup-sleeves-step" data-delta="-1" aria-label="One sleeve fewer">${ICONS.minus}</button>
+        <input class="input" id="cupOpeningSleeves" name="sleeves" type="number" inputmode="numeric" min="0" step="1" value="${esc(sleevesVal)}" aria-label="New sleeves opened" />
+        <button type="button" data-action="cup-sleeves-step" data-delta="1" aria-label="One more sleeve">${ICONS.plus}</button>
+      </div>
+      <p class="field-hint">1 sleeve = ${CUPS_PER_SLEEVE} cups. More sleeves can be added during the day.</p>
+    </div>
+    <div class="cup-live-preview" id="cupOpeningPreview"></div>
+    <p class="form-error" id="cupOpeningError"></p>
+    <div class="cup-form-actions">
+      ${editing ? '<button type="button" class="btn btn-ghost" data-action="cup-cancel-edit-opening">Cancel</button>' : ''}
+      <button type="submit" class="btn btn-primary" style="flex:1">${ICONS.check} ${editing ? 'Save changes' : 'Save opening count'}</button>
+    </div>
+  </form>`;
+}
+
+function cupCardHTML(key, cups) {
+  const manager = isManager();
+  if (!cups || dailyState.editingOpening) {
+    return `<div class="card cup-card" id="cupCard">
+      <div class="cup-card-head">
+        <div><h3>Cup count</h3><p>Every sleeve holds ${CUPS_PER_SLEEVE} cups.</p></div>
+        <span class="badge badge-neutral">${cups ? 'Editing' : 'Not opened'}</span>
+      </div>
+      ${cupOpeningFormHTML(cups, Boolean(cups))}
+    </div>`;
+  }
+  const m = cupMath(cups);
+  const openTime = cups.openingAt ? formatTime(cups.openingAt) : '';
+  const closeTime = cups.closingAt ? formatTime(cups.closingAt) : '';
+  const logs = Array.isArray(cups.log) ? cups.log.slice().reverse() : [];
+  return `<div class="card cup-card" id="cupCard">
+    <div class="cup-card-head">
+      <div><h3>Cup count</h3><p>Every sleeve holds ${CUPS_PER_SLEEVE} cups.</p></div>
+      <span class="badge ${m.closed ? 'badge-ok' : 'badge-low'}">${m.closed ? 'Closed' : 'Open'}</span>
+    </div>
+    <div class="cup-summary">
+      <div class="cup-row"><span>Opening count</span><b>${m.opening}</b></div>
+      <div class="cup-row"><span>New sleeves <small>${m.sleeves} × ${CUPS_PER_SLEEVE}</small></span><b class="plus">+${m.fromSleeves}</b></div>
+      <div class="cup-row subtotal"><span>Total available</span><b>${m.available}</b></div>
+      <div class="cup-row"><span>Closing count</span><b>${m.closed ? '−' + m.closing : '—'}</b></div>
+      <div class="cup-row total"><span>Cups used</span><b>${m.closed ? m.used : '—'}</b></div>
+    </div>
+    <div class="cup-audit">
+      ${cups.openingBy ? `<span>${ICONS.cup} Opened by <b>${esc(personName(cups.openingBy))}</b>${openTime ? ' at ' + esc(openTime) : ''}</span>` : ''}
+      ${m.closed && cups.closingBy ? `<span>${ICONS.check} Closed by <b>${esc(personName(cups.closingBy))}</b>${closeTime ? ' at ' + esc(closeTime) : ''}</span>` : ''}
+      ${cups.editedBy ? `<span>${ICONS.edit} Corrected by <b>${esc(personName(cups.editedBy))}</b>${cups.editedAt ? ' at ' + esc(formatDateTime(cups.editedAt)) : ''}</span>` : ''}
+    </div>
+    ${logs.length ? `<details class="cup-activity">
+      <summary>Activity log <span class="count-pill">${logs.length}</span></summary>
+      <div class="cup-log">
+        ${logs.map((entry) => `<div class="cup-log-row">
+          <span>${esc(entry.text)}</span>
+          <small>${esc(personName(entry.by))}${entry.at ? ' · ' + esc(formatDateTime(entry.at)) : ''}</small>
+        </div>`).join('')}
+      </div>
+    </details>` : ''}
+    ${!m.closed ? `
+      <div class="cup-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-action="cup-add-sleeve">${ICONS.plus} Add sleeve (+${CUPS_PER_SLEEVE} cups)</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cup-edit-opening">${ICONS.edit} Edit opening</button>
+      </div>
+      <form data-form="cup-closing" class="cup-closing" autocomplete="off">
+        <div class="cup-form-head">
+          <span class="cup-step">2</span>
+          <div><strong>Record closing count</strong><p>Cups left on hand at the end of the day.</p></div>
+        </div>
+        <div class="field">
+          <label for="cupClosingCount">Closing cups</label>
+          <div class="input-affix suffix"><span class="affix suffix">cups</span><input class="input" id="cupClosingCount" name="closing" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 96" value="${esc(dailyState.drafts.closing !== null ? dailyState.drafts.closing : '')}" /></div>
+        </div>
+        <div class="cup-live-preview" id="cupClosingPreview"></div>
+        <p class="form-error" id="cupClosingError"></p>
+        <button type="submit" class="btn btn-primary btn-block">${ICONS.check} Save closing count</button>
+        <p class="field-hint">Counts lock once closing is saved. Until then you can still correct the opening count or add a sleeve.</p>
+      </form>` : `
+      <div class="cup-locked-note">${ICONS.lock}<span>Closing saved — today's cup counts are locked.${manager ? ' You can correct them as a manager.' : ' Ask a manager if something needs correcting.'}</span></div>
+      ${manager ? `<button type="button" class="btn btn-ghost btn-block" data-action="cup-manager-edit" data-date="${esc(key)}">${ICONS.edit} Edit counts (manager)</button>` : ''}`}
+  </div>`;
+}
+
+function cupHistoryHTML() {
+  const manager = isManager();
+  const allDays = dailyHistoryDays();
+  const totalRecorded = allDays.length;
+  const windowKeys = new Set();
+  for (let i = 0; i < 7; i++) windowKeys.add(dateKey(localDateOffset(i)));
+  const weekDays = allDays.filter((d) => windowKeys.has(d.date) && cupMath(d.cups).closed);
+  const weekTotal = weekDays.reduce((sum, d) => sum + cupMath(d.cups).used, 0);
+  const weekAvg = weekDays.length ? Math.round(weekTotal / weekDays.length) : 0;
+  const visible = dailyState.showAllHistory ? allDays : allDays.slice(0, HISTORY_PAGE);
+
+  const row = (d) => {
+    const m = cupMath(d.cups);
+    const opener = personName(d.cups.openingBy);
+    const closer = m.closed ? personName(d.cups.closingBy) : '';
+    const byText = closer && closer !== opener ? opener + ' → ' + closer : opener;
+    return `<div class="cup-history-row ${m.closed ? '' : 'open'}">
+      <div class="ch-date">
+        <strong>${esc(formatDateKey(d.date))}</strong>
+        <span class="ch-status ${m.closed ? 'closed' : 'open'}">${m.closed ? 'Closed' : 'Open'}</span>
+        <span class="ch-mobile-meta">${m.closed ? 'Used ' + m.used + ' cups' : 'Closing not recorded'} · Opened by ${esc(opener)}${closer ? ' · Closed by ' + esc(closer) : ''}</span>
+      </div>
+      <div class="ch-cell"><span>Opening</span><b>${m.opening}</b></div>
+      <div class="ch-cell"><span>Sleeves</span><b>${m.sleeves}</b><small>+${m.fromSleeves} cups</small></div>
+      <div class="ch-cell"><span>Closing</span><b>${m.closed ? m.closing : '—'}</b></div>
+      <div class="ch-cell ch-used"><span>Cups used</span><b>${m.closed ? m.used : '—'}</b></div>
+      <div class="ch-cell ch-by"><span>Recorded by</span><b>${esc(byText)}</b></div>
+      <div class="ch-actions">${manager ? `<button type="button" class="row-btn" data-action="cup-manager-edit" data-date="${esc(d.date)}" title="Edit cup counts" aria-label="Edit cup counts for ${esc(d.date)}">${ICONS.edit}</button>` : ''}</div>
+    </div>`;
+  };
+
+  return `<div class="card cup-history-card">
+    <div class="data-card-head">
+      <div><h3>Cup count history</h3><p>Daily usage from opening to closing.</p></div>
+      ${manager ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-cup-history">${ICONS.download} Export CSV</button>` : ''}
+    </div>
+    <div class="history-stats">
+      <div class="history-stat"><span>Last 7 days</span><strong>${weekTotal} <small>cups</small></strong></div>
+      <div class="history-stat"><span>Daily average</span><strong>${weekAvg} <small>cups</small></strong></div>
+      <div class="history-stat"><span>Days recorded</span><strong>${totalRecorded}</strong></div>
+    </div>
+    ${allDays.length ? `<div class="cup-history">
+      <div class="cup-history-head">
+        <span>Date</span><span>Opening</span><span>Sleeves</span><span>Closing</span><span>Cups used</span><span>Recorded by</span><span></span>
+      </div>
+      ${visible.map(row).join('')}
+    </div>
+    ${allDays.length > HISTORY_PAGE ? `<div class="history-foot">
+      <span>Showing ${visible.length} of ${allDays.length} recorded days</span>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="daily-history-toggle">${dailyState.showAllHistory ? 'Show recent only' : 'Show all ' + allDays.length + ' days'}</button>
+    </div>` : ''}` : `<div class="empty-state cup-history-empty">
+      <div class="empty-icon">${ICONS.cup}</div>
+      <h3>No cup counts recorded yet</h3>
+      <p>Record today's opening count and your daily usage history will build up here.</p>
+    </div>`}
+  </div>`;
+}
+
+function renderDailyPage() {
+  const page = $('#dailyPage');
+  if (!page) return;
+  const key = todayKey();
+  const day = state.daily.days[key] || null;
+  const cups = day ? day.cups : null;
+  const math = cups ? cupMath(cups) : null;
+  const manager = isManager();
+  const checklist = state.daily.checklist;
+  const doneCount = checklist.filter((t) => day && day.tasks && day.tasks[t.id]).length;
+  const pct = checklist.length ? Math.round(doneCount / checklist.length * 100) : 0;
+
+  let statusTitle = 'Shop not opened yet';
+  let statusText = 'Record the opening cup count to start today’s routine and unlock closing.';
+  let statusTone = 'idle';
+  if (cups && !math.closed) {
+    statusTone = 'open';
+    statusTitle = 'Shop is open';
+    const openTime = cups.openingAt ? ' at ' + formatTime(cups.openingAt) : '';
+    statusText = personName(cups.openingBy) + ' recorded the opening count' + openTime + ' — ' + math.available + ' cups available today. Closing count still to do.';
+  } else if (cups && math.closed) {
+    statusTone = 'closed';
+    statusTitle = 'Day closed';
+    const closeTime = cups.closingAt ? ' at ' + formatTime(cups.closingAt) : '';
+    statusText = personName(cups.closingBy) + ' recorded the closing count' + closeTime + ' — ' + math.used + ' cups used today.';
+  }
+  const longDate = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div><h2>Daily operations</h2><p>Count cups, follow the routine and keep every shift consistent.</p></div>
+      <div class="toolbar-actions">
+        ${manager ? `<button type="button" class="btn btn-primary" data-action="checklist-manage">${ICONS.edit} Manage checklist</button>` : ''}
+      </div>
+    </div>
+
+    <div class="card daily-banner daily-banner-${statusTone}">
+      <div class="daily-banner-main">
+        <p class="eyebrow">Today · ${esc(longDate)}</p>
+        <h2 class="daily-status-title">${esc(statusTitle)}</h2>
+        <p class="daily-status-text">${esc(statusText)}</p>
+      </div>
+      <div class="daily-banner-side">
+        <div class="daily-progress-head"><span>Daily checklist</span><b>${doneCount} / ${checklist.length} done</b></div>
+        <div class="progress daily-progress"><i style="width:${pct}%"></i></div>
+        <span class="daily-progress-note">${checklist.length === 0
+          ? (manager ? 'No checklist tasks yet — add the first ones with Manage checklist.' : 'No checklist tasks have been added yet.')
+          : (pct === 100 ? 'Every task is ticked off — great shift!' : 'Tick each task as your team finishes it.')}</span>
+      </div>
+    </div>
+
+    <div class="daily-grid">
+      <div class="daily-col">
+        ${CHECKLIST_PHASES.map(phaseCardHTML).join('')}
+      </div>
+      <div class="daily-col">
+        ${cupCardHTML(key, cups)}
+      </div>
+    </div>
+
+    ${cupHistoryHTML()}
+  `;
+  updateCupLivePreview();
+}
+
+function updateCupLivePreview() {
+  const openingEl = $('#cupOpeningCount');
+  const openingPrev = $('#cupOpeningPreview');
+  if (openingEl && openingPrev) {
+    const opening = parseWholeNumber(openingEl.value);
+    const sleevesEl = $('#cupOpeningSleeves');
+    const sleeves = sleevesEl ? parseWholeNumber(sleevesEl.value) : 0;
+    let warn = false;
+    if (opening === null && (sleeves === null || sleeves === 0)) {
+      openingPrev.textContent = 'Enter the opening cup count to see cups available today.';
+    } else if (sleeves === null) {
+      openingPrev.textContent = 'Enter the number of new sleeves as a whole number.';
+      warn = true;
+    } else {
+      const base = opening === null ? 0 : opening;
+      openingPrev.textContent = base + ' opening + ' + sleeves + ' sleeve' + (sleeves === 1 ? '' : 's') + ' × ' + CUPS_PER_SLEEVE + ' = ' + (base + sleeves * CUPS_PER_SLEEVE) + ' cups available today';
+    }
+    openingPrev.classList.toggle('warn', warn);
+  }
+
+  const closingEl = $('#cupClosingCount');
+  const closingPrev = $('#cupClosingPreview');
+  if (closingEl && closingPrev && state.daily) {
+    const day = state.daily.days[todayKey()];
+    const cups = day && day.cups;
+    if (cups) {
+      const m = cupMath(cups);
+      const closing = parseWholeNumber(closingEl.value);
+      let text = 'Available: ' + m.available + ' cups. Enter the closing count to see cups used.';
+      let warn = false;
+      if (closingEl.value.trim() !== '') {
+        if (closing === null) {
+          text = 'Enter the closing count as a whole number.';
+          warn = true;
+        } else if (closing > m.available) {
+          text = 'Closing is ' + (closing - m.available) + ' cups more than the ' + m.available + ' cups available today.';
+          warn = true;
+        } else {
+          text = m.available + ' available − ' + closing + ' closing = ' + (m.available - closing) + ' cups used';
+        }
+      }
+      closingPrev.textContent = text;
+      closingPrev.classList.toggle('warn', warn);
+    }
+  }
+
+  const editOpeningEl = $('#cupEditOpening');
+  const editPrev = $('#cupEditPreview');
+  if (editOpeningEl && editPrev) {
+    const opening = parseWholeNumber(editOpeningEl.value);
+    const sleevesEl = $('#cupEditSleeves');
+    const sleeves = sleevesEl ? parseWholeNumber(sleevesEl.value) : 0;
+    const closingEl2 = $('#cupEditClosing');
+    const closingRaw = closingEl2 ? closingEl2.value.trim() : '';
+    const closing = closingRaw === '' ? null : parseWholeNumber(closingRaw);
+    let text = '';
+    let warn = false;
+    if (opening === null || sleeves === null || (closingRaw !== '' && closing === null)) {
+      text = 'Enter whole numbers for opening cups and sleeves.';
+      warn = true;
+    } else {
+      const available = opening + sleeves * CUPS_PER_SLEEVE;
+      if (closing === null) {
+        text = available + ' cups available · leaving closing blank keeps the day open.';
+      } else if (closing > available) {
+        text = 'Closing is ' + (closing - available) + ' cups more than the ' + available + ' cups available.';
+        warn = true;
+      } else {
+        text = opening + ' opening + ' + (sleeves * CUPS_PER_SLEEVE) + ' from sleeves − ' + closing + ' closing = ' + (available - closing) + ' cups used';
+      }
+    }
+    editPrev.textContent = text;
+    editPrev.classList.toggle('warn', warn);
+  }
+}
+
+/* ---------- daily operations actions ---------- */
+function snapshotCupDrafts() {
+  const openingEl = $('#cupOpeningCount');
+  if (openingEl) dailyState.drafts.opening = openingEl.value;
+  const sleevesEl = $('#cupOpeningSleeves');
+  if (sleevesEl) dailyState.drafts.sleeves = sleevesEl.value;
+  const closingEl = $('#cupClosingCount');
+  if (closingEl) dailyState.drafts.closing = closingEl.value;
+}
+
+function toggleDailyTask(taskId) {
+  const task = state.daily.checklist.find((t) => t.id === taskId);
+  if (!task) { toast('That task is no longer on the checklist.', 'error'); renderDailyPage(); return; }
+  snapshotCupDrafts();
+  const key = todayKey();
+  const day = ensureDailyDay(key);
+  if (day.tasks[taskId]) {
+    delete day.tasks[taskId];
+    persistState();
+    renderDailyPage();
+    toast('Task reopened', 'info');
+  } else {
+    day.tasks[taskId] = { at: new Date().toISOString(), by: { id: session.staff.id, name: session.staff.name } };
+    persistState();
+    renderDailyPage();
+    toast('Task ticked off', 'success');
+  }
+}
+
+function cupSleevesStep(delta) {
+  const input = $('#cupOpeningSleeves');
+  if (!input) return;
+  const current = parseWholeNumber(input.value);
+  const next = clamp((current === null ? 0 : current) + Number(delta || 0), 0, 500);
+  input.value = String(next);
+  dailyState.drafts.sleeves = String(next);
+  updateCupLivePreview();
+}
+
+function addSleeveToday() {
+  const key = todayKey();
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  if (!cups) { toast('Record the opening count first.', 'error'); return; }
+  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is closed. A manager can edit the counts.', 'error'); return; }
+  snapshotCupDrafts();
+  const by = { id: session.staff.id, name: session.staff.name };
+  cups.sleeves = Math.max(0, Math.floor(Number(cups.sleeves) || 0)) + 1;
+  addCupLog(cups, 'Added 1 sleeve (+' + CUPS_PER_SLEEVE + ' cups) — ' + cups.sleeves + ' sleeve' + (cups.sleeves === 1 ? '' : 's') + ' total', by);
+  persistState();
+  renderDailyPage();
+  toast('Sleeve added — ' + CUPS_PER_SLEEVE + ' more cups available', 'success');
+}
+
+function startEditOpening() {
+  const key = todayKey();
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  if (!cups) return;
+  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is closed. A manager can edit the counts.', 'error'); return; }
+  dailyState.editingOpening = true;
+  dailyState.drafts = { opening: null, sleeves: null, closing: null };
+  renderDailyPage();
+  const input = $('#cupOpeningCount');
+  if (input) input.focus();
+}
+
+function cancelEditOpening() {
+  dailyState.editingOpening = false;
+  dailyState.drafts.opening = null;
+  dailyState.drafts.sleeves = null;
+  renderDailyPage();
+}
+
+function saveCupOpening(form) {
+  const key = todayKey();
+  const dayBefore = state.daily.days[key];
+  const existing = dayBefore && dayBefore.cups ? dayBefore.cups : null;
+  const editing = Boolean(existing);
+  const error = $('#cupOpeningError');
+  const fd = new FormData(form);
+  const openingRaw = String(fd.get('opening') ?? '').trim();
+  const sleevesRaw = String(fd.get('sleeves') ?? '').trim();
+  const opening = parseWholeNumber(openingRaw);
+  const sleeves = sleevesRaw === '' ? 0 : parseWholeNumber(sleevesRaw);
+  if (editing && existing.closing !== null && existing.closing !== undefined) {
+    if (error) error.textContent = 'Today’s closing count is already saved. Ask a manager to edit the counts.';
+    return;
+  }
+  if (opening === null) { if (error) error.textContent = 'Enter the opening cup count as a whole number (for example 120).'; return; }
+  if (opening > 100000) { if (error) error.textContent = 'Opening cups cannot be more than 100,000.'; return; }
+  if (sleeves === null) { if (error) error.textContent = 'Enter the number of new sleeves as a whole number (0 or more).'; return; }
+  if (sleeves > 500) { if (error) error.textContent = 'Sleeves cannot be more than 500 in a day.'; return; }
+  const now = new Date().toISOString();
+  const by = { id: session.staff.id, name: session.staff.name };
+  const day = ensureDailyDay(key);
+  if (!existing) {
+    const cups = {
+      opening, sleeves, closing: null, openingBy: by, openingAt: now,
+      closingBy: null, closingAt: null, editedBy: null, editedAt: null, log: []
+    };
+    addCupLog(cups, 'Recorded opening count: ' + opening + ' cups · ' + sleeves + ' new sleeve' + (sleeves === 1 ? '' : 's') + ' (+' + sleeves * CUPS_PER_SLEEVE + ' cups)', by, now);
+    day.cups = cups;
+  } else {
+    const changes = [];
+    if (existing.opening !== opening) changes.push('opening ' + existing.opening + ' → ' + opening + ' cups');
+    if (existing.sleeves !== sleeves) changes.push('sleeves ' + existing.sleeves + ' → ' + sleeves + ' (+' + sleeves * CUPS_PER_SLEEVE + ' cups)');
+    if (!changes.length) {
+      dailyState.editingOpening = false;
+      dailyState.drafts.opening = null;
+      dailyState.drafts.sleeves = null;
+      renderDailyPage();
+      toast('No changes to save', 'info');
+      return;
+    }
+    existing.opening = opening;
+    existing.sleeves = sleeves;
+    existing.openingBy = by;
+    existing.openingAt = now;
+    addCupLog(existing, 'Updated ' + changes.join(' · '), by, now);
+  }
+  dailyState.editingOpening = false;
+  dailyState.drafts.opening = null;
+  dailyState.drafts.sleeves = null;
+  persistState();
+  renderDailyPage();
+  toast(editing ? 'Opening updated' : 'Opening count saved', 'success');
+}
+
+function saveCupClosing(form) {
+  const key = todayKey();
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  const error = $('#cupClosingError');
+  if (!cups) { toast('Record the opening count first.', 'error'); renderDailyPage(); return; }
+  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is already closed.', 'error'); renderDailyPage(); return; }
+  const fd = new FormData(form);
+  const closingRaw = String(fd.get('closing') ?? '').trim();
+  const closing = parseWholeNumber(closingRaw);
+  if (closing === null) { if (error) error.textContent = 'Enter the closing cup count as a whole number (for example 96).'; return; }
+  if (closing > 100000) { if (error) error.textContent = 'Closing cups cannot be more than 100,000.'; return; }
+  const m = cupMath(cups);
+  if (closing > m.available) {
+    if (error) error.textContent = 'Closing count cannot be more than the ' + m.available + ' cups available today (' + m.opening + ' opening + ' + m.fromSleeves + ' from sleeves). Double-check the count or add a sleeve.';
+    return;
+  }
+  const now = new Date().toISOString();
+  const by = { id: session.staff.id, name: session.staff.name };
+  const used = m.available - closing;
+  cups.closing = closing;
+  cups.closingBy = by;
+  cups.closingAt = now;
+  addCupLog(cups, 'Recorded closing count: ' + closing + ' cups — ' + used + ' cups used', by, now);
+  dailyState.editingOpening = false;
+  dailyState.drafts.closing = null;
+  persistState();
+  renderDailyPage();
+  toast('Closing count saved — ' + used + ' cups used', 'success');
+}
+
+function openCupEditModal(key) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  if (!cups) { toast('There is no cup count to edit for that day.', 'error'); return; }
+  const isToday = key === todayKey();
+  const closedVal = cups.closing === null || cups.closing === undefined ? '' : String(cups.closing);
+  openModal(modalShell('Edit cup counts', `
+    <form data-form="cup-edit" data-date="${esc(key)}" autocomplete="off">
+      <div class="modal-body">
+        <div class="form-stack">
+          <p class="field-hint" style="margin:0">${isToday ? 'Today' : esc(formatDateKey(key, { weekday: 'long', month: 'long', day: 'numeric' }))} · Manager corrections are saved in the activity log with your name and the time.</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="cupEditOpening">Opening cups</label>
+              <input class="input" id="cupEditOpening" name="opening" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.opening)}" autofocus />
+            </div>
+            <div class="field">
+              <label for="cupEditSleeves">New sleeves</label>
+              <input class="input" id="cupEditSleeves" name="sleeves" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.sleeves)}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cupEditClosing">Closing cups <span class="field-hint" style="font-weight:400">(leave blank to keep the day open)</span></label>
+            <input class="input" id="cupEditClosing" name="closing" type="number" inputmode="numeric" min="0" step="1" placeholder="Not recorded" value="${esc(closedVal)}" />
+          </div>
+          <div class="cup-live-preview" id="cupEditPreview"></div>
+          <p class="form-error" id="cupEditError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.check} Save corrections</button>
+      </div>
+    </form>`));
+  updateCupLivePreview();
+}
+
+function saveCupEdit(form) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const key = form.dataset.date;
+  const day = state.daily.days[key];
+  const cups = day && day.cups;
+  const error = $('#cupEditError');
+  if (!cups) { closeModal(); toast('Cup count not found.', 'error'); return; }
+  const fd = new FormData(form);
+  const opening = parseWholeNumber(String(fd.get('opening') ?? '').trim());
+  const sleevesRaw = String(fd.get('sleeves') ?? '').trim();
+  const sleeves = sleevesRaw === '' ? 0 : parseWholeNumber(sleevesRaw);
+  const closingRaw = String(fd.get('closing') ?? '').trim();
+  const closing = closingRaw === '' ? null : parseWholeNumber(closingRaw);
+  if (opening === null) { if (error) error.textContent = 'Enter the opening cup count as a whole number.'; return; }
+  if (opening > 100000) { if (error) error.textContent = 'Opening cups cannot be more than 100,000.'; return; }
+  if (sleeves === null) { if (error) error.textContent = 'Enter the number of sleeves as a whole number (0 or more).'; return; }
+  if (sleeves > 500) { if (error) error.textContent = 'Sleeves cannot be more than 500 in a day.'; return; }
+  if (closingRaw !== '' && closing === null) { if (error) error.textContent = 'Enter the closing cup count as a whole number, or leave it blank.'; return; }
+  if (closing !== null && closing > 100000) { if (error) error.textContent = 'Closing cups cannot be more than 100,000.'; return; }
+  const available = opening + sleeves * CUPS_PER_SLEEVE;
+  if (closing !== null && closing > available) {
+    if (error) error.textContent = 'Closing count cannot be more than the ' + available + ' cups available (' + opening + ' opening + ' + (sleeves * CUPS_PER_SLEEVE) + ' from sleeves).';
+    return;
+  }
+  const prevClosing = cups.closing === null || cups.closing === undefined ? null : cups.closing;
+  const changes = [];
+  if (cups.opening !== opening) changes.push('opening ' + cups.opening + ' → ' + opening + ' cups');
+  if (cups.sleeves !== sleeves) changes.push('sleeves ' + cups.sleeves + ' → ' + sleeves);
+  if (prevClosing !== closing) {
+    if (closing === null) changes.push('closing ' + prevClosing + ' cleared (day reopened)');
+    else if (prevClosing === null) changes.push('closing recorded as ' + closing + ' cups');
+    else changes.push('closing ' + prevClosing + ' → ' + closing + ' cups');
+  }
+  if (!changes.length) { closeModal(); toast('No changes to save', 'info'); return; }
+  const now = new Date().toISOString();
+  const by = { id: session.staff.id, name: session.staff.name };
+  cups.opening = opening;
+  cups.sleeves = sleeves;
+  if (closing === null) {
+    cups.closing = null;
+    cups.closingBy = null;
+    cups.closingAt = null;
+  } else if (prevClosing === null) {
+    cups.closing = closing;
+    cups.closingBy = by;
+    cups.closingAt = now;
+  } else {
+    cups.closing = closing;
+  }
+  cups.editedBy = by;
+  cups.editedAt = now;
+  addCupLog(cups, 'Manager correction: ' + changes.join(' · '), by, now);
+  dailyState.editingOpening = false;
+  dailyState.drafts = { opening: null, sleeves: null, closing: null };
+  persistState();
+  closeModal();
+  if (currentView === 'daily') renderDailyPage();
+  toast('Cup counts updated', 'success');
+}
+
+function checklistErrorText(phase, text, ignoreId) {
+  if (!CHECKLIST_PHASES.some((p) => p.id === phase)) return 'Choose a valid routine phase.';
+  if (!text) return 'Enter a task for staff.';
+  if (text.length > 90) return 'Keep the task under 90 characters.';
+  const duplicate = state.daily.checklist.some((t) => t.id !== ignoreId && t.phase === phase && t.text.toLowerCase() === text.toLowerCase());
+  if (duplicate) return 'That task is already in ' + (CHECKLIST_PHASES.find((p) => p.id === phase) || {}).label + '.';
+  return '';
+}
+
+function openChecklistManageModal() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const phaseChoice = CHECKLIST_PHASES.some((p) => p.id === checklistCtx.phase) ? checklistCtx.phase : 'opening';
+  const groups = CHECKLIST_PHASES.map((phase) => {
+    const items = state.daily.checklist.filter((t) => t.phase === phase.id);
+    return `<div class="checklist-admin-group">
+      <div class="checklist-admin-head"><h4>${esc(phase.label)}</h4><span>${items.length} task${items.length === 1 ? '' : 's'}</span></div>
+      ${items.length ? items.map((task, index) => `<div class="checklist-admin-row">
+        <span class="checklist-admin-text">${esc(task.text)}</span>
+        <div class="row-actions">
+          <button type="button" class="row-btn" data-action="checklist-move" data-id="${esc(task.id)}" data-dir="-1" ${index === 0 ? 'disabled' : ''} title="Move up" aria-label="Move task up">&#8593;</button>
+          <button type="button" class="row-btn" data-action="checklist-move" data-id="${esc(task.id)}" data-dir="1" ${index === items.length - 1 ? 'disabled' : ''} title="Move down" aria-label="Move task down">&#8595;</button>
+          <button type="button" class="row-btn" data-action="checklist-edit" data-id="${esc(task.id)}" title="Edit task" aria-label="Edit task">${ICONS.edit}</button>
+          <button type="button" class="row-btn danger" data-action="checklist-delete" data-id="${esc(task.id)}" title="Delete task" aria-label="Delete task">${ICONS.trash}</button>
+        </div>
+      </div>`).join('') : '<p class="checklist-admin-empty">No tasks in this phase yet.</p>'}
+    </div>`;
+  }).join('');
+  openModal(modalShell('Manage daily checklist', `
+    <div class="modal-body">
+      <form data-form="checklist-add" class="checklist-add-form" autocomplete="off">
+        <div class="form-stack">
+          <div class="checklist-add-row">
+            <div class="field">
+              <label for="newTaskPhase">Routine phase</label>
+              <select class="select" id="newTaskPhase" name="phase">
+                ${CHECKLIST_PHASES.map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="newTaskText">New task</label>
+              <input class="input" id="newTaskText" name="text" maxlength="90" placeholder="e.g. Restock the napkins" autofocus />
+            </div>
+            <button type="submit" class="btn btn-primary">${ICONS.plus} Add task</button>
+          </div>
+          <p class="form-error" id="checklistFormError"></p>
+        </div>
+      </form>
+      <div class="checklist-admin">${groups}</div>
+      <p class="field-hint" style="margin-top:12px">Tasks repeat every day and ticks reset each morning. Staff can only tick the tasks listed here — they cannot add, edit or delete them.</p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-primary" data-action="close-modal">Done</button>
+    </div>`, { subtitle: 'Build the opening, handover and closing routine your team follows every day.' }), 'modal-lg');
+  const phaseSelect = $('#newTaskPhase');
+  if (phaseSelect) phaseSelect.value = phaseChoice;
+}
+
+function openChecklistItemModal(itemId) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const item = state.daily.checklist.find((t) => t.id === itemId);
+  if (!item) { toast('That task no longer exists.', 'error'); return; }
+  openModal(modalShell('Edit task', `
+    <form data-form="checklist-item" data-id="${esc(item.id)}" autocomplete="off">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="field">
+            <label for="editTaskPhase">Routine phase</label>
+            <select class="select" id="editTaskPhase" name="phase">
+              ${CHECKLIST_PHASES.map((p) => `<option value="${esc(p.id)}" ${item.phase === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="editTaskText">Task</label>
+            <input class="input" id="editTaskText" name="text" maxlength="90" value="${esc(item.text)}" autofocus />
+          </div>
+          <p class="form-error" id="checklistItemError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="checklist-manage" style="margin-right:auto">Back to checklist</button>
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save task</button>
+      </div>
+    </form>`), 'modal-sm');
+}
+
+function saveChecklistAdd(form) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const fd = new FormData(form);
+  const phase = String(fd.get('phase') || 'opening');
+  const text = String(fd.get('text') || '').trim().replace(/\s+/g, ' ');
+  const error = $('#checklistFormError');
+  const msg = checklistErrorText(phase, text, null);
+  if (msg) { if (error) error.textContent = msg; return; }
+  state.daily.checklist.push({ id: uid('chk'), phase, text });
+  checklistCtx.phase = phase;
+  persistState();
+  openChecklistManageModal();
+  if (currentView === 'daily') renderDailyPage();
+  toast('Task added to ' + (CHECKLIST_PHASES.find((p) => p.id === phase) || {}).label, 'success');
+}
+
+function saveChecklistItem(form) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const item = state.daily.checklist.find((t) => t.id === form.dataset.id);
+  const error = $('#checklistItemError');
+  if (!item) { closeModal(); toast('That task no longer exists.', 'error'); return; }
+  const fd = new FormData(form);
+  const phase = String(fd.get('phase') || 'opening');
+  const text = String(fd.get('text') || '').trim().replace(/\s+/g, ' ');
+  const msg = checklistErrorText(phase, text, item.id);
+  if (msg) { if (error) error.textContent = msg; return; }
+  item.phase = phase;
+  item.text = text;
+  checklistCtx.phase = phase;
+  persistState();
+  openChecklistManageModal();
+  if (currentView === 'daily') renderDailyPage();
+  toast('Task updated', 'success');
+}
+
+function deleteChecklistItem(itemId) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const item = state.daily.checklist.find((t) => t.id === itemId);
+  if (!item) { openChecklistManageModal(); return; }
+  checklistCtx.phase = item.phase;
+  confirmDialog({
+    title: 'Delete this task?',
+    message: '“<b>' + esc(item.text) + '</b>” will be removed from the daily checklist for staff. Past completion records are not affected.',
+    confirmText: 'Delete task',
+    onConfirm: () => {
+      state.daily.checklist = state.daily.checklist.filter((t) => t.id !== itemId);
+      persistState();
+      openChecklistManageModal();
+      if (currentView === 'daily') renderDailyPage();
+      toast('Task deleted', 'info');
+    }
+  });
+}
+
+function moveChecklistItem(itemId, dir) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const list = state.daily.checklist;
+  const index = list.findIndex((t) => t.id === itemId);
+  if (index < 0) return;
+  const phase = list[index].phase;
+  let target = -1;
+  if (dir < 0) {
+    for (let i = index - 1; i >= 0; i--) { if (list[i].phase === phase) { target = i; break; } }
+  } else {
+    for (let i = index + 1; i < list.length; i++) { if (list[i].phase === phase) { target = i; break; } }
+  }
+  if (target < 0) { openChecklistManageModal(); return; }
+  const tmp = list[index];
+  list[index] = list[target];
+  list[target] = tmp;
+  checklistCtx.phase = phase;
+  persistState();
+  openChecklistManageModal();
+  if (currentView === 'daily') renderDailyPage();
+}
+
+function exportCupHistoryCSV() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const days = dailyHistoryDays().slice().sort((a, b) => a.date.localeCompare(b.date));
+  const rows = [
+    ['Date', 'Opening', 'New Sleeves', 'Cups From Sleeves', 'Total Available', 'Closing', 'Cups Used', 'Status', 'Opened By', 'Opened At', 'Closed By', 'Closed At', 'Last Corrected By', 'Last Corrected At'],
+    ...days.map((d) => {
+      const m = cupMath(d.cups);
+      return [
+        d.date,
+        m.opening,
+        m.sleeves,
+        m.fromSleeves,
+        m.available,
+        m.closed ? m.closing : '',
+        m.closed ? m.used : '',
+        m.closed ? 'Closed' : 'Open',
+        personName(d.cups.openingBy, ''),
+        d.cups.openingAt ? formatDateTime(d.cups.openingAt) : '',
+        m.closed ? personName(d.cups.closingBy, '') : '',
+        m.closed && d.cups.closingAt ? formatDateTime(d.cups.closingAt) : '',
+        d.cups.editedBy ? personName(d.cups.editedBy, '') : '',
+        d.cups.editedAt ? formatDateTime(d.cups.editedAt) : ''
+      ];
+    })
+  ];
+  const csv = '\ufeff' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
+  downloadFile(csv, 'mn-pos-cup-counts-' + todayKey() + '.csv', 'text/csv;charset=utf-8');
+  toast('Cup count history exported', 'success');
+}
+
+/* ============================================================
+   ATTENDANCE & CASHIER REVIEW
+   ============================================================ */
+function staffShift(staff) {
+  const start = cleanTimeHHMM(staff && staff.shiftStart);
+  const end = cleanTimeHHMM(staff && staff.shiftEnd);
+  return start && end ? { start, end } : null;
+}
+
+function formatShiftRange(staff) {
+  const shift = staffShift(staff);
+  return shift ? shift.start + '–' + shift.end : 'No shift hours set';
+}
+
+function formatMinutes(total) {
+  if (total === null || total === undefined) return '—';
+  const mins = Math.max(0, Math.round(total));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h && m) return h + 'h ' + m + 'm';
+  if (h) return h + 'h';
+  return m + 'm';
+}
+
+function attendanceEntry(date, staffId) {
+  const day = state.attendance.days[date];
+  return day && day[staffId] ? day[staffId] : null;
+}
+
+function ensureAttendanceEntry(date, staffId) {
+  if (!state.attendance || typeof state.attendance !== 'object') state.attendance = { days: {} };
+  if (!state.attendance.days || typeof state.attendance.days !== 'object') state.attendance.days = {};
+  if (!state.attendance.days[date] || typeof state.attendance.days[date] !== 'object') state.attendance.days[date] = {};
+  let entry = state.attendance.days[date][staffId];
+  if (!entry || typeof entry !== 'object') {
+    entry = {
+      clockIn: null,
+      clockOut: null,
+      rating: null,
+      attendanceConfirmed: false,
+      checklistConfirmed: false,
+      confirmedBy: null,
+      confirmedAt: null,
+      notes: []
+    };
+    state.attendance.days[date][staffId] = entry;
+  }
+  if (!Array.isArray(entry.notes)) entry.notes = [];
+  return entry;
+}
+
+function pruneAttendanceEntry(date, staffId) {
+  const day = state.attendance.days[date];
+  const entry = day && day[staffId];
+  if (!entry) return;
+  if (!entry.clockIn && !entry.clockOut && !entry.rating && !entry.attendanceConfirmed && !entry.checklistConfirmed && !(entry.notes && entry.notes.length)) {
+    delete day[staffId];
+    if (!Object.keys(day).length) delete state.attendance.days[date];
+  }
+}
+
+function attendanceEntriesForStaff(staffId) {
+  const list = [];
+  Object.keys(state.attendance.days).forEach((date) => {
+    const entry = state.attendance.days[date][staffId];
+    if (entry) list.push({ date, entry });
+  });
+  return list.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function allAttendanceEntries() {
+  const list = [];
+  Object.keys(state.attendance.days).forEach((date) => {
+    const day = state.attendance.days[date] || {};
+    Object.keys(day).forEach((staffId) => {
+      if (day[staffId]) list.push({ date, staffId, entry: day[staffId] });
+    });
+  });
+  return list.sort((a, b) => b.date.localeCompare(a.date) || a.staffId.localeCompare(b.staffId));
+}
+
+function attendanceShiftBounds(date, staff) {
+  const shift = staffShift(staff);
+  if (!shift) return null;
+  const parts = String(date || '').split('-').map(Number);
+  const [sh, sm] = shift.start.split(':').map(Number);
+  const [eh, em] = shift.end.split(':').map(Number);
+  const start = new Date(parts[0], parts[1] - 1, parts[2], sh, sm, 0, 0);
+  const end = new Date(parts[0], parts[1] - 1, parts[2], eh, em, 0, 0);
+  if (end <= start) end.setDate(end.getDate() + 1);
+  return { start, end };
+}
+
+function suggestedAttendanceRating(staff, entry, date) {
+  if (!entry || !entry.clockIn) return date && date < todayKey() ? 'absent' : null;
+  const bounds = attendanceShiftBounds(date, staff);
+  if (!bounds) return null;
+  const grace = ATTENDANCE_GRACE * 60000;
+  const inAt = new Date(entry.clockIn).getTime();
+  const late = inAt > bounds.start.getTime() + grace;
+  let early = false;
+  if (entry.clockOut) early = new Date(entry.clockOut).getTime() < bounds.end.getTime() - grace;
+  if (late && early) return 'late-early';
+  if (late) return 'late';
+  if (early) return 'early';
+  if (!entry.clockOut) return null;
+  return 'on-time';
+}
+
+function attendanceRatingMeta(id) {
+  return ATTENDANCE_RATINGS.find((r) => r.id === id) || null;
+}
+
+function attendanceEffective(staff, entry, date) {
+  if (entry && entry.rating) return { rating: entry.rating, suggested: false };
+  const suggestion = suggestedAttendanceRating(staff, entry, date);
+  return { rating: suggestion, suggested: Boolean(suggestion) };
+}
+
+function attendanceRatingBadge(rating, opts = {}) {
+  const meta = attendanceRatingMeta(rating);
+  if (!meta) return '<span class="att-badge att-badge-pending">Not rated</span>';
+  return `<span class="att-badge att-badge-${esc(rating)}${opts.suggested ? ' suggested' : ''}">${esc(meta.label)}${opts.suggested ? ' · suggested' : ''}</span>`;
+}
+
+function attendanceWorked(entry) {
+  if (!entry || !entry.clockIn || !entry.clockOut) return null;
+  const diff = (new Date(entry.clockOut).getTime() - new Date(entry.clockIn).getTime()) / 60000;
+  return diff > 0 ? diff : null;
+}
+
+function timeInputFromIso(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function isoFromDateTime(date, hhmm) {
+  const clean = cleanTimeHHMM(hhmm);
+  if (!clean) return null;
+  const parts = String(date || '').split('-').map(Number);
+  const [h, m] = clean.split(':').map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2], h, m, 0, 0).toISOString();
+}
+
+function checklistProgressFor(date) {
+  const day = state.daily.days[date];
+  const tasks = state.daily.checklist;
+  const done = tasks.filter((t) => day && day.tasks && day.tasks[t.id]).length;
+  return { done, total: tasks.length, pct: tasks.length ? Math.round(done / tasks.length * 100) : 0 };
+}
+
+function noteToneLabel(tone) {
+  const found = ATTENDANCE_TONES.find((t) => t.id === tone);
+  return found ? found.label : 'Note';
+}
+
+function notesAboutStaff(staffId) {
+  const notes = [];
+  attendanceEntriesForStaff(staffId).forEach(({ date, entry }) => {
+    (Array.isArray(entry.notes) ? entry.notes : []).forEach((note) => notes.push({ date, note }));
+  });
+  return notes.sort((a, b) => String(b.note.at || '').localeCompare(String(a.note.at || '')));
+}
+
+function attendanceNoteHTML(note, opts = {}) {
+  const tone = ATTENDANCE_TONES.some((t) => t.id === note.tone) ? note.tone : 'neutral';
+  return `<div class="att-note att-note-${tone}" data-note-id="${esc(note.id || '')}">
+    <div class="att-note-top">
+      <span class="att-tone att-tone-${tone}">${esc(noteToneLabel(tone))}</span>
+      <small>${note.by ? esc(personName(note.by, 'Manager')) : 'Manager'}${note.at ? ' · ' + esc(formatDateTime(note.at)) : ''}</small>
+      ${opts.removeButton || ''}
+    </div>
+    <p>${esc(note.text)}</p>
+  </div>`;
+}
+
+/* ---------- attendance actions (clock in / out) ---------- */
+function clockInNow() {
+  if (!session.staff) return;
+  const date = todayKey();
+  const existing = attendanceEntry(date, session.staff.id);
+  if (existing && existing.clockIn) { toast('You are already clocked in today.', 'info'); return; }
+  const entry = ensureAttendanceEntry(date, session.staff.id);
+  entry.clockIn = new Date().toISOString();
+  entry.clockOut = null;
+  persistState();
+  if (currentView === 'attendance') renderAttendancePage();
+  const suggestion = suggestedAttendanceRating(session.staff, entry, date);
+  if (suggestion === 'late' || suggestion === 'late-early') toast('Clocked in — this is after your shift start.', 'info');
+  else toast('Clocked in at ' + formatTime(entry.clockIn), 'success');
+}
+
+function clockOutNow() {
+  if (!session.staff) return;
+  const date = todayKey();
+  const entry = attendanceEntry(date, session.staff.id);
+  if (!entry || !entry.clockIn) { toast('Clock in first before clocking out.', 'error'); return; }
+  if (entry.clockOut) { toast('You have already clocked out today.', 'info'); return; }
+  entry.clockOut = new Date().toISOString();
+  persistState();
+  if (currentView === 'attendance') renderAttendancePage();
+  const worked = attendanceWorked(entry);
+  toast('Clocked out' + (worked !== null ? ' — ' + formatMinutes(worked) + ' worked' : ''), 'success');
+}
+
+/* ---------- attendance page rendering ---------- */
+function myShiftCardHTML() {
+  const staff = session.staff;
+  const date = todayKey();
+  const entry = attendanceEntry(date, staff.id);
+  const shift = staffShift(staff);
+  const checked = checklistProgressFor(date);
+  const effective = attendanceEffective(staff, entry, date);
+  const worked = attendanceWorked(entry);
+  const attendanceConfirmed = Boolean(entry && entry.attendanceConfirmed);
+  const checklistConfirmed = Boolean(entry && entry.checklistConfirmed);
+  const confirmer = entry && entry.confirmedBy ? personName(entry.confirmedBy, 'Manager') : '';
+  let statusClass = 'idle';
+  let statusText = 'Not clocked in yet';
+  if (entry && entry.clockIn && !entry.clockOut) { statusClass = 'live'; statusText = 'On shift since ' + formatTime(entry.clockIn); }
+  else if (entry && entry.clockIn && entry.clockOut) { statusClass = 'done'; statusText = 'Clocked out at ' + formatTime(entry.clockOut); }
+  const longDate = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  let clockAction = '';
+  if (!entry || !entry.clockIn) {
+    clockAction = `<button type="button" class="btn btn-primary att-clock-btn" data-action="attendance-clock-in">${ICONS.clock} Clock in now</button>`;
+  } else if (!entry.clockOut) {
+    clockAction = `<button type="button" class="btn btn-soft att-clock-btn" data-action="attendance-clock-out">${ICONS.clock} Clock out now</button>`;
+  }
+  const noShiftNote = staff.role === 'cashier'
+    ? 'No shift hours set — ask a manager to add them on the Staff page.'
+    : 'No scheduled shift hours.';
+  return `<div class="card att-card att-my-card" id="myShiftCard">
+    <div class="att-card-head">
+      <div class="att-card-title">
+        <span class="avatar att-avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span>
+        <div>
+          <p class="eyebrow">My shift · ${esc(longDate)}</p>
+          <h3>${esc(staff.name)} <span class="att-role-pill">${esc(roleLabel(staff.role))}</span></h3>
+          <p class="att-sub">${ICONS.clock} ${shift ? 'Scheduled ' + esc(shift.start) + ' – ' + esc(shift.end) : esc(noShiftNote)}</p>
+        </div>
+      </div>
+      <span class="att-status att-status-${statusClass}">${esc(statusText)}</span>
+    </div>
+    <div class="att-metrics">
+      <div class="att-metric"><span>Clock in</span><strong>${entry && entry.clockIn ? esc(formatTime(entry.clockIn)) : '—'}</strong></div>
+      <div class="att-metric"><span>Clock out</span><strong>${entry && entry.clockOut ? esc(formatTime(entry.clockOut)) : '—'}</strong></div>
+      <div class="att-metric"><span>Hours worked</span><strong>${esc(formatMinutes(worked))}</strong></div>
+      <div class="att-metric"><span>Timeliness</span><strong>${attendanceRatingBadge(effective.rating, { suggested: effective.suggested })}</strong></div>
+    </div>
+    <div class="att-checks">
+      <div class="att-check ${attendanceConfirmed ? 'ok' : ''}">
+        <span class="att-check-icon">${attendanceConfirmed ? ICONS.check : ICONS.clock}</span>
+        <div>
+          <strong>Work hours ${attendanceConfirmed ? 'confirmed' : 'not confirmed yet'}</strong>
+          <span>${attendanceConfirmed ? 'Confirmed by ' + esc(confirmer) + (entry.confirmedAt ? ' · ' + esc(formatDateTime(entry.confirmedAt)) : '') : 'A head manager or manager confirms your clock-in and clock-out.'}</span>
+        </div>
+      </div>
+      <div class="att-check ${checklistConfirmed ? 'ok' : ''}">
+        <span class="att-check-icon">${checklistConfirmed ? ICONS.check : ICONS.clipboard}</span>
+        <div>
+          <strong>Daily checklist ${checklistConfirmed ? 'confirmed' : 'not confirmed yet'}</strong>
+          <span>${checked.done} of ${checked.total} task${checked.total === 1 ? '' : 's'} ticked today${checklistConfirmed ? ' · confirmed by ' + esc(confirmer) : ''}.</span>
+        </div>
+      </div>
+    </div>
+    <div class="att-progress-row">
+      <div class="att-progress-head"><span>Today's checklist</span><b>${checked.done}/${checked.total}</b></div>
+      <div class="progress att-progress"><i style="width:${checked.pct}%"></i></div>
+    </div>
+    <div class="att-actions">
+      ${clockAction}
+      <button type="button" class="btn btn-ghost" data-nav="daily">${ICONS.clipboard} Open daily checklist</button>
+    </div>
+  </div>`;
+}
+
+function myNotesCardHTML() {
+  const staff = session.staff;
+  if (staff.role !== 'cashier') return '';
+  const notes = notesAboutStaff(staff.id);
+  return `<div class="card att-card" id="myNotesCard">
+    <div class="att-card-head">
+      <div class="att-card-title">
+        <span class="att-icon-box">${ICONS.comment}</span>
+        <div><h3>Notes from your managers</h3><p class="att-sub">Praise and complaints left by head managers and managers after reviewing your shifts.</p></div>
+      </div>
+      <span class="count-pill">${notes.length}</span>
+    </div>
+    ${notes.length
+      ? `<div class="att-notes-list">${notes.map(({ note }) => attendanceNoteHTML(note)).join('')}</div>`
+      : `<div class="att-empty-inline">${ICONS.comment}<span>No notes yet. Praise or complaints from your managers will show up here.</span></div>`}
+  </div>`;
+}
+
+function cashierTeamCardHTML(date) {
+  const cashiers = state.staff.filter((s) => s.role === 'cashier' && (s.active !== false || attendanceEntry(date, s.id)));
+  const checked = checklistProgressFor(date);
+  const rows = cashiers.map((s) => {
+    const entry = attendanceEntry(date, s.id);
+    const eff = attendanceEffective(s, entry, date);
+    const clockIn = entry && entry.clockIn ? formatTime(entry.clockIn) : '';
+    const clockOut = entry && entry.clockOut ? formatTime(entry.clockOut) : '';
+    const status = clockIn ? (clockOut ? 'Clocked out ' + clockOut : 'On shift since ' + clockIn) : 'Not clocked in yet';
+    return `<div class="att-team-row">
+      <div class="att-row-person">
+        <span class="avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+        <div><strong>${esc(s.name)}${s.id === session.staff.id ? ' <span class="cell-muted">(you)</span>' : ''}</strong><small>${esc(formatShiftRange(s))}</small></div>
+      </div>
+      <div class="att-team-status"><span>${esc(status)}</span><small>${checked.done}/${checked.total} checklist tasks ticked</small></div>
+      <div>${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}</div>
+    </div>`;
+  }).join('');
+  return `<div class="card att-card" id="teamTodayCard">
+    <div class="att-card-head">
+      <div class="att-card-title">
+        <span class="att-icon-box">${ICONS.users}</span>
+        <div><h3>Cashiers today</h3><p class="att-sub">Read-only overview of who is on shift. Managers review and confirm each shift.</p></div>
+      </div>
+      <span class="count-pill">${cashiers.length}</span>
+    </div>
+    ${cashiers.length ? `<div class="att-team-list">${rows}</div>` : `<div class="att-empty-inline">${ICONS.users}<span>No cashier accounts yet.</span></div>`}
+  </div>`;
+}
+
+function attendanceReviewCardHTML(date) {
+  const today = todayKey();
+  const cashiers = state.staff.filter((s) => s.role === 'cashier' && (s.active !== false || attendanceEntry(date, s.id)));
+  const dateLabel = date === today ? 'today' : formatDateKey(date, { weekday: 'long', month: 'long', day: 'numeric' });
+  const checked = checklistProgressFor(date);
+  let present = 0, onTime = 0, issues = 0, complete = 0;
+  cashiers.forEach((s) => {
+    const entry = attendanceEntry(date, s.id);
+    const eff = attendanceEffective(s, entry, date);
+    if (entry && entry.clockIn) present += 1;
+    if (eff.rating === 'on-time') onTime += 1;
+    if (eff.rating && eff.rating !== 'on-time') issues += 1;
+    if (entry && entry.attendanceConfirmed && entry.checklistConfirmed && entry.rating) complete += 1;
+  });
+  const rows = cashiers.map((s) => {
+    const entry = attendanceEntry(date, s.id);
+    const eff = attendanceEffective(s, entry, date);
+    const worked = attendanceWorked(entry);
+    const notesCount = entry && Array.isArray(entry.notes) ? entry.notes.length : 0;
+    const attOk = Boolean(entry && entry.attendanceConfirmed);
+    const listOk = Boolean(entry && entry.checklistConfirmed);
+    const done = Boolean(attOk && listOk && entry.rating);
+    return `<div class="att-row ${done ? 'reviewed' : ''}" data-staff-id="${esc(s.id)}">
+      <div class="att-row-top">
+        <div class="att-row-person">
+          <span class="avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+          <div><strong>${esc(s.name)}</strong><small>${esc(formatShiftRange(s))}</small></div>
+        </div>
+        ${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}
+      </div>
+      <div class="att-row-details">
+        <div class="att-row-cell"><span>Clock in</span><b>${entry && entry.clockIn ? esc(formatTime(entry.clockIn)) : '—'}</b></div>
+        <div class="att-row-cell"><span>Clock out</span><b>${entry && entry.clockOut ? esc(formatTime(entry.clockOut)) : '—'}</b></div>
+        <div class="att-row-cell"><span>Worked</span><b>${esc(formatMinutes(worked))}</b></div>
+        <div class="att-row-cell"><span>Checklist</span><b>${checked.done}/${checked.total}</b></div>
+      </div>
+      <div class="att-row-foot">
+        <div class="att-row-chips">
+          <span class="att-chip ${attOk ? 'ok' : ''}">${attOk ? ICONS.check + ' Hours confirmed' : 'Hours unconfirmed'}</span>
+          <span class="att-chip ${listOk ? 'ok' : ''}">${listOk ? ICONS.check + ' Checklist confirmed' : 'Checklist unconfirmed'}</span>
+          ${notesCount ? `<span class="att-chip note">${ICONS.comment} ${notesCount} note${notesCount === 1 ? '' : 's'}</span>` : ''}
+        </div>
+        <div class="att-row-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="attendance-review" data-date="${esc(date)}" data-id="${esc(s.id)}">${ICONS.userCheck} Review</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="card att-card" id="attendanceReviewCard">
+    <div class="att-card-head">
+      <div class="att-card-title">
+        <span class="att-icon-box">${ICONS.userCheck}</span>
+        <div><h3>Cashier attendance review</h3><p class="att-sub">Confirm work hours and checklist completion, rate timeliness and write notes for ${esc(dateLabel)}.</p></div>
+      </div>
+      <div class="att-date-picker">
+        <label for="attendanceDate">Review date</label>
+        <div class="att-date-controls">
+          <input class="input" type="date" id="attendanceDate" value="${esc(date)}" max="${esc(today)}" />
+          ${date !== today ? `<button type="button" class="btn btn-ghost btn-sm" data-action="attendance-date-today">Today</button>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="att-review-stats">
+      <div class="att-stat"><span>Present</span><strong>${present}<small> / ${cashiers.length}</small></strong></div>
+      <div class="att-stat"><span>On time</span><strong>${onTime}<small> / ${cashiers.length}</small></strong></div>
+      <div class="att-stat"><span>Not on time</span><strong>${issues}</strong></div>
+      <div class="att-stat"><span>Signed off</span><strong>${complete}<small> / ${cashiers.length}</small></strong></div>
+    </div>
+    ${cashiers.length
+      ? `<div class="att-review-list">${rows}</div>`
+      : `<div class="att-empty-inline">${ICONS.users}<span>No cashier accounts yet. Add cashiers on the Staff page to start tracking attendance.</span></div>`}
+  </div>`;
+}
+
+function attendanceHistoryCardHTML() {
+  const today = todayKey();
+  const all = allAttendanceEntries();
+  const visible = attendanceState.showAllHistory ? all : all.slice(0, ATTENDANCE_HISTORY_PAGE);
+  const rows = visible.map(({ date, staffId, entry }) => {
+    const member = getStaff(staffId) || { name: 'Former staff', role: 'cashier', color: '#94a3b8' };
+    const eff = attendanceEffective(member, entry, date);
+    const worked = attendanceWorked(entry);
+    const notes = Array.isArray(entry.notes) ? entry.notes : [];
+    return `<div class="att-hist-row">
+      <div class="att-hist-date"><strong>${esc(formatDateKey(date))}</strong><span>${date === today ? 'Today' : esc(formatDateKey(date, { weekday: 'long' }))}</span></div>
+      <div class="att-hist-person">
+        <span class="avatar att-avatar-sm" style="background:${esc(member.color || '#6366f1')}">${esc(initials(member.name))}</span>
+        <div><strong>${esc(member.name)}</strong><small>${entry.clockIn ? esc(formatTime(entry.clockIn)) : 'No clock-in'} – ${entry.clockOut ? esc(formatTime(entry.clockOut)) : '—'}${worked !== null ? ' · ' + esc(formatMinutes(worked)) : ''}</small></div>
+      </div>
+      <div class="att-hist-rating">${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}</div>
+      <div class="att-row-chips">
+        <span class="att-chip ${entry.attendanceConfirmed ? 'ok' : ''}">${entry.attendanceConfirmed ? ICONS.check + ' Hours' : 'Hours —'}</span>
+        <span class="att-chip ${entry.checklistConfirmed ? 'ok' : ''}">${entry.checklistConfirmed ? ICONS.check + ' Checklist' : 'Checklist —'}</span>
+      </div>
+      <div class="att-hist-notes">${notes.length
+        ? `<details class="att-note-details"><summary>${ICONS.comment} ${notes.length} note${notes.length === 1 ? '' : 's'}</summary><div class="att-notes-list">${notes.map((note) => attendanceNoteHTML(note)).join('')}</div></details>`
+        : '<span class="att-muted">No notes</span>'}</div>
+      <div class="att-hist-actions"><button type="button" class="row-btn" data-action="attendance-review" data-date="${esc(date)}" data-id="${esc(staffId)}" title="Review attendance" aria-label="Review ${esc(member.name)} on ${esc(date)}">${ICONS.edit}</button></div>
+    </div>`;
+  }).join('');
+  return `<div class="card att-history-card" id="attendanceHistoryCard">
+    <div class="data-card-head">
+      <div><h3>Attendance history</h3><p>Every recorded shift, newest first. Expand a row to read its notes.</p></div>
+      <span class="count-pill">${all.length} entr${all.length === 1 ? 'y' : 'ies'}</span>
+    </div>
+    ${all.length
+      ? `<div class="att-hist-list">${rows}</div>${all.length > ATTENDANCE_HISTORY_PAGE ? `<div class="history-foot"><span>Showing ${visible.length} of ${all.length} entries</span><button type="button" class="btn btn-ghost btn-sm" data-action="attendance-history-toggle">${attendanceState.showAllHistory ? 'Show recent only' : 'Show all ' + all.length + ' entries'}</button></div>` : ''}`
+      : `<div class="empty-state att-history-empty"><div class="empty-icon">${ICONS.clock}</div><h3>No attendance recorded yet</h3><p>Cashier clock-ins and manager reviews will appear here.</p></div>`}
+  </div>`;
+}
+
+function myAttendanceHistoryCardHTML() {
+  const staff = session.staff;
+  const today = todayKey();
+  const all = attendanceEntriesForStaff(staff.id);
+  const visible = attendanceState.showAllHistory ? all : all.slice(0, ATTENDANCE_HISTORY_PAGE);
+  const rows = visible.map(({ date, entry }) => {
+    const eff = attendanceEffective(staff, entry, date);
+    const worked = attendanceWorked(entry);
+    const notes = Array.isArray(entry.notes) ? entry.notes : [];
+    const day = state.daily.days[date];
+    const ticks = day && day.tasks ? Object.keys(day.tasks).length : 0;
+    const attOk = Boolean(entry.attendanceConfirmed);
+    const listOk = Boolean(entry.checklistConfirmed);
+    return `<div class="att-hist-row att-hist-mine no-actions">
+      <div class="att-hist-date"><strong>${esc(formatDateKey(date))}</strong><span>${date === today ? 'Today' : esc(formatDateKey(date, { weekday: 'long' }))}</span></div>
+      <div class="att-hist-person">
+        <div><strong>${entry.clockIn ? esc(formatTime(entry.clockIn)) + ' – ' + (entry.clockOut ? esc(formatTime(entry.clockOut)) : 'still on shift') : 'No clock-in'}</strong><small>${worked !== null ? esc(formatMinutes(worked)) + ' worked · ' : ''}${ticks} checklist task${ticks === 1 ? '' : 's'} ticked</small></div>
+      </div>
+      <div class="att-hist-rating">${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}</div>
+      <div class="att-row-chips">
+        <span class="att-chip ${attOk ? 'ok' : ''}">${attOk ? ICONS.check + ' Hours' : 'Hours —'}</span>
+        <span class="att-chip ${listOk ? 'ok' : ''}">${listOk ? ICONS.check + ' Checklist' : 'Checklist —'}</span>
+      </div>
+      <div class="att-hist-notes">${notes.length
+        ? `<details class="att-note-details" open><summary>${ICONS.comment} ${notes.length} note${notes.length === 1 ? '' : 's'}</summary><div class="att-notes-list">${notes.map((note) => attendanceNoteHTML(note)).join('')}</div></details>`
+        : '<span class="att-muted">No notes for this shift</span>'}</div>
+    </div>`;
+  }).join('');
+  return `<div class="card att-history-card" id="myAttendanceHistoryCard">
+    <div class="data-card-head">
+      <div><h3>My attendance history</h3><p>Your recorded shifts, ratings, confirmations and notes.</p></div>
+      <span class="count-pill">${all.length} shift${all.length === 1 ? '' : 's'}</span>
+    </div>
+    ${all.length
+      ? `<div class="att-hist-list">${rows}</div>${all.length > ATTENDANCE_HISTORY_PAGE ? `<div class="history-foot"><span>Showing ${visible.length} of ${all.length} shifts</span><button type="button" class="btn btn-ghost btn-sm" data-action="attendance-history-toggle">${attendanceState.showAllHistory ? 'Show recent only' : 'Show all ' + all.length + ' shifts'}</button></div>` : ''}`
+      : `<div class="empty-state att-history-empty"><div class="empty-icon">${ICONS.clock}</div><h3>No attendance recorded yet</h3><p>Clock in from this page at the start of your shift. Your history will build up here.</p></div>`}
+  </div>`;
+}
+
+function renderAttendancePage() {
+  const page = $('#attendancePage');
+  if (!page) return;
+  const manager = isManager();
+  const today = todayKey();
+  let date = attendanceState.date && /^\d{4}-\d{2}-\d{2}$/.test(attendanceState.date) ? attendanceState.date : today;
+  if (date > today) date = today;
+  attendanceState.date = date;
+  page.innerHTML = `
+    <div class="page-toolbar">
+      <div>
+        <h2>Attendance</h2>
+        <p>${manager
+          ? 'Review cashier shifts, confirm work hours and checklist completion, rate each shift late, early or on time, and write notes for the cashier.'
+          : 'Clock in and out for your shift, follow your checklist and read the notes your managers write about you.'}</p>
+      </div>
+      <div class="toolbar-actions">
+        ${manager ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-attendance">${ICONS.download} Export CSV</button>` : ''}
+      </div>
+    </div>
+    <div class="att-grid">
+      <div class="att-col">
+        ${myShiftCardHTML()}
+        ${myNotesCardHTML()}
+      </div>
+      <div class="att-col">
+        ${manager ? attendanceReviewCardHTML(date) : cashierTeamCardHTML(today)}
+      </div>
+    </div>
+    ${manager ? attendanceHistoryCardHTML() : myAttendanceHistoryCardHTML()}
+  `;
+}
+
+/* ---------- attendance review modal ---------- */
+function renderAttendanceReviewNotes(date, staffId) {
+  const wrap = $('#attReviewNotes');
+  if (!wrap) return;
+  const entry = attendanceEntry(date, staffId);
+  const notes = entry && Array.isArray(entry.notes) ? entry.notes : [];
+  wrap.innerHTML = notes.length
+    ? notes.map((note) => attendanceNoteHTML(note, {
+      removeButton: `<button type="button" class="row-btn danger att-note-del" data-action="attendance-note-delete" data-date="${esc(date)}" data-id="${esc(staffId)}" data-note="${esc(note.id)}" title="Delete note" aria-label="Delete note">${ICONS.trash}</button>`
+    })).join('')
+    : `<div class="att-empty-inline">${ICONS.comment}<span>No notes yet for this shift.</span></div>`;
+}
+
+function openAttendanceReviewModal(date, staffId) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || date > todayKey()) { toast('Pick a valid review date.', 'error'); return; }
+  const member = getStaff(staffId);
+  if (!member) { toast('That staff member no longer exists.', 'error'); return; }
+  const entry = attendanceEntry(date, staffId);
+  const shift = staffShift(member);
+  const suggested = suggestedAttendanceRating(member, entry, date);
+  const checked = checklistProgressFor(date);
+  const clockInVal = entry ? timeInputFromIso(entry.clockIn) : '';
+  const clockOutVal = entry ? timeInputFromIso(entry.clockOut) : '';
+  const ratingVal = entry && entry.rating ? entry.rating : (suggested || '');
+  const dateLabel = date === todayKey() ? 'Today' : formatDateKey(date, { weekday: 'long', month: 'long', day: 'numeric' });
+  const suggestionText = suggested
+    ? (suggested === 'absent' && !(entry && entry.clockIn)
+      ? 'No clock-in was recorded for this past date, so the suggested rating is Absent. You can still pick a different rating.'
+      : shift
+        ? 'Suggested from shift ' + shift.start + '–' + shift.end + ' and a ' + ATTENDANCE_GRACE + '-minute grace period: ' + attendanceRatingMeta(suggested).label + '. You can still pick a different rating.'
+        : 'No shift hours are set, so the rating is a suggestion until you save one.')
+    : (entry && entry.clockIn
+      ? 'Add a clock-out time to finish the automatic suggestion, or pick a rating yourself.'
+      : 'No automatic suggestion — set the rating based on the shift.');
+  const worked = attendanceWorked(entry);
+  const workedText = worked !== null ? ' (' + formatMinutes(worked) + ' worked)' : '';
+  openModal(modalShell('Review attendance', `
+    <form data-form="attendance-review" data-date="${esc(date)}" data-id="${esc(staffId)}" data-auto-rating="${esc(suggested || '')}" autocomplete="off">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="att-review-person">
+            <span class="avatar" style="background:${esc(member.color || '#6366f1')}">${esc(initials(member.name))}</span>
+            <div><strong>${esc(member.name)}</strong><span>${esc(roleLabel(member.role))} · ${esc(dateLabel)} · ${shift ? 'Shift ' + esc(shift.start) + '–' + esc(shift.end) : 'No shift hours set'}</span></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="attReviewClockIn">Clock in</label>
+              <input class="input" id="attReviewClockIn" name="clockIn" type="time" value="${esc(clockInVal)}" />
+            </div>
+            <div class="field">
+              <label for="attReviewClockOut">Clock out</label>
+              <input class="input" id="attReviewClockOut" name="clockOut" type="time" value="${esc(clockOutVal)}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="attReviewRating">Timeliness rating</label>
+            <select class="select" id="attReviewRating" name="rating">
+              <option value="">Not rated yet</option>
+              ${ATTENDANCE_RATINGS.map((r) => `<option value="${r.id}" ${ratingVal === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+            </select>
+            <p class="field-hint" id="attRatingHint">${esc(suggestionText)}</p>
+          </div>
+          <div class="att-confirm-box">
+            <label class="checkbox"><input type="checkbox" id="attReviewAttendance" name="attendanceConfirmed" ${entry && entry.attendanceConfirmed ? 'checked' : ''} /> <span><b>Confirm work hours</b> — ${esc(member.name.split(' ')[0])} attended the recorded shift${esc(workedText)}.</span></label>
+            <label class="checkbox"><input type="checkbox" id="attReviewChecklist" name="checklistConfirmed" ${entry && entry.checklistConfirmed ? 'checked' : ''} /> <span><b>Confirm daily checklist</b> — ${checked.done} of ${checked.total} task${checked.total === 1 ? '' : 's'} ticked for ${esc(dateLabel)}.</span></label>
+          </div>
+          <p class="form-error" id="attReviewError"></p>
+          <div class="att-note-compose">
+            <div class="att-note-compose-head"><strong>${ICONS.comment} Manager note</strong><span class="field-hint">Visible to ${esc(member.name.split(' ')[0])} and managers</span></div>
+            <textarea class="textarea" id="attReviewNoteText" rows="3" maxlength="240" placeholder="Explain what was done well or what needs to improve…" aria-label="Manager note"></textarea>
+            <div class="att-note-compose-row">
+              <select class="select" id="attReviewNoteTone" aria-label="Note type">
+                ${ATTENDANCE_TONES.map((t) => `<option value="${t.id}" ${t.id === 'positive' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-soft btn-sm" data-action="attendance-note-add">${ICONS.plus} Add note</button>
+            </div>
+            <p class="form-error" id="attNoteError"></p>
+          </div>
+          <div class="att-notes-list" id="attReviewNotes"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.check} Save review</button>
+      </div>
+    </form>`), 'modal-lg');
+  renderAttendanceReviewNotes(date, staffId);
+}
+
+function updateAttendanceSuggestionFromDom() {
+  const form = $('form[data-form="attendance-review"]');
+  if (!form) return;
+  const date = form.dataset.date;
+  const member = getStaff(form.dataset.id);
+  if (!member) return;
+  const error = $('#attReviewError');
+  if (error) error.textContent = '';
+  const inEl = $('#attReviewClockIn');
+  const outEl = $('#attReviewClockOut');
+  const inClean = cleanTimeHHMM(inEl ? inEl.value : '');
+  const outClean = cleanTimeHHMM(outEl ? outEl.value : '');
+  const draft = {
+    clockIn: inClean ? isoFromDateTime(date, inClean) : null,
+    clockOut: outClean ? isoFromDateTime(date, outClean) : null
+  };
+  const suggested = suggestedAttendanceRating(member, draft, date);
+  const shift = staffShift(member);
+  const hint = $('#attRatingHint');
+  if (hint) {
+    if (suggested) {
+      const label = attendanceRatingMeta(suggested).label;
+      if (suggested === 'absent' && !draft.clockIn) {
+        hint.textContent = 'No clock-in was recorded for this past date, so the suggested rating is Absent. You can still pick a different rating.';
+      } else if (shift) {
+        hint.textContent = 'Suggested from shift ' + shift.start + '–' + shift.end + ' and a ' + ATTENDANCE_GRACE + '-minute grace period: ' + label + '. You can still pick a different rating.';
+      } else {
+        hint.textContent = 'No shift hours set — suggested rating: ' + label + '. You can still pick a different rating.';
+      }
+    } else {
+      hint.textContent = draft.clockIn
+        ? 'Add a clock-out time to finish the automatic suggestion, or pick a rating yourself.'
+        : 'No automatic suggestion — set the rating based on the shift.';
+    }
+  }
+  const select = $('#attReviewRating');
+  if (select) {
+    const prev = form.dataset.autoRating || '';
+    if (suggested && (select.value === '' || select.value === prev)) select.value = suggested;
+    form.dataset.autoRating = suggested || '';
+  }
+}
+
+function addAttendanceNoteFromModal() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const form = $('form[data-form="attendance-review"]');
+  if (!form) return;
+  const date = form.dataset.date;
+  const staffId = form.dataset.id;
+  if (!getStaff(staffId) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return;
+  const textEl = $('#attReviewNoteText');
+  const toneEl = $('#attReviewNoteTone');
+  const err = $('#attNoteError');
+  const text = String(textEl ? textEl.value : '').trim().slice(0, 240);
+  if (!text) {
+    if (err) err.textContent = 'Write a note before adding it.';
+    if (textEl) textEl.focus();
+    return;
+  }
+  if (err) err.textContent = '';
+  const entry = ensureAttendanceEntry(date, staffId);
+  const tone = toneEl && ATTENDANCE_TONES.some((t) => t.id === toneEl.value) ? toneEl.value : 'neutral';
+  entry.notes.push({ id: uid('note'), text, tone, by: { id: session.staff.id, name: session.staff.name }, at: new Date().toISOString() });
+  if (entry.notes.length > 30) entry.notes = entry.notes.slice(-30);
+  persistState();
+  if (textEl) textEl.value = '';
+  renderAttendanceReviewNotes(date, staffId);
+  if (currentView === 'attendance') renderAttendancePage();
+  toast(tone === 'positive' ? 'Praise added' : tone === 'issue' ? 'Complaint added' : 'Note added', 'success');
+}
+
+function deleteAttendanceNote(date, staffId, noteId) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const entry = attendanceEntry(date, staffId);
+  if (!entry || !Array.isArray(entry.notes)) return;
+  const before = entry.notes.length;
+  entry.notes = entry.notes.filter((n) => n.id !== noteId);
+  if (entry.notes.length === before) return;
+  pruneAttendanceEntry(date, staffId);
+  persistState();
+  if ($('#attReviewNotes')) renderAttendanceReviewNotes(date, staffId);
+  if (currentView === 'attendance') renderAttendancePage();
+  toast('Note removed', 'info');
+}
+
+function saveAttendanceReview(form) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const date = form.dataset.date;
+  const staffId = form.dataset.id;
+  const member = getStaff(staffId);
+  const error = $('#attReviewError');
+  if (!member || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || date > todayKey()) {
+    closeModal();
+    toast('Attendance record not found.', 'error');
+    return;
+  }
+  const fd = new FormData(form);
+  const inRaw = String(fd.get('clockIn') || '').trim();
+  const outRaw = String(fd.get('clockOut') || '').trim();
+  const inClean = cleanTimeHHMM(inRaw);
+  const outClean = cleanTimeHHMM(outRaw);
+  if ((inRaw && !inClean) || (outRaw && !outClean)) {
+    if (error) error.textContent = 'Enter clock times as HH:MM.';
+    return;
+  }
+  if (outClean && !inClean) {
+    if (error) error.textContent = 'Add a clock-in time before adding a clock-out time.';
+    return;
+  }
+  const clockIn = inClean ? isoFromDateTime(date, inClean) : null;
+  const clockOut = outClean ? isoFromDateTime(date, outClean) : null;
+  if (clockIn && clockOut && new Date(clockOut).getTime() <= new Date(clockIn).getTime()) {
+    if (error) error.textContent = 'Clock-out must be after clock-in on the same day.';
+    return;
+  }
+  if (clockIn && date === todayKey() && new Date(clockIn).getTime() > Date.now() + 60000) {
+    if (error) error.textContent = 'Clock-in cannot be in the future.';
+    return;
+  }
+  const ratingRaw = String(fd.get('rating') || '');
+  const rating = ATTENDANCE_RATINGS.some((r) => r.id === ratingRaw) ? ratingRaw : null;
+  const attendanceConfirmed = fd.get('attendanceConfirmed') === 'on';
+  const checklistConfirmed = fd.get('checklistConfirmed') === 'on';
+  if (attendanceConfirmed && !clockIn) {
+    if (error) error.textContent = 'Record a clock-in time before confirming work hours.';
+    return;
+  }
+  const entry = ensureAttendanceEntry(date, staffId);
+  entry.clockIn = clockIn;
+  entry.clockOut = clockOut;
+  entry.rating = rating;
+  entry.attendanceConfirmed = attendanceConfirmed;
+  entry.checklistConfirmed = checklistConfirmed;
+  if (attendanceConfirmed || checklistConfirmed) {
+    entry.confirmedBy = { id: session.staff.id, name: session.staff.name };
+    entry.confirmedAt = new Date().toISOString();
+  } else {
+    entry.confirmedBy = null;
+    entry.confirmedAt = null;
+  }
+  pruneAttendanceEntry(date, staffId);
+  persistState();
+  closeModal();
+  if (currentView === 'attendance') renderAttendancePage();
+  toast('Attendance review saved', 'success');
+}
+
+function exportAttendanceCSV() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const rows = [
+    ['Date', 'Cashier', 'Shift', 'Clock In', 'Clock Out', 'Hours Worked', 'Rating', 'Hours Confirmed', 'Checklist Confirmed', 'Confirmed By', 'Confirmed At', 'Notes']
+  ];
+  allAttendanceEntries().slice().sort((a, b) => a.date.localeCompare(b.date) || a.staffId.localeCompare(b.staffId)).forEach(({ date, staffId, entry }) => {
+    const member = getStaff(staffId) || { name: 'Former staff' };
+    const eff = attendanceEffective(member, entry, date);
+    const worked = attendanceWorked(entry);
+    const notes = (Array.isArray(entry.notes) ? entry.notes : []).map((n) => noteToneLabel(n.tone) + ': ' + n.text + (n.by && n.by.name ? ' — ' + n.by.name : '')).join(' | ');
+    rows.push([
+      date,
+      member.name,
+      staffShift(member) ? formatShiftRange(member) : '',
+      entry.clockIn ? formatTime(entry.clockIn) : '',
+      entry.clockOut ? formatTime(entry.clockOut) : '',
+      worked !== null ? formatMinutes(worked) : '',
+      eff.rating ? attendanceRatingMeta(eff.rating).label + (eff.suggested ? ' (suggested)' : '') : '',
+      entry.attendanceConfirmed ? 'Yes' : 'No',
+      entry.checklistConfirmed ? 'Yes' : 'No',
+      entry.confirmedBy ? personName(entry.confirmedBy, '') : '',
+      entry.confirmedAt ? formatDateTime(entry.confirmedAt) : '',
+      notes
+    ]);
+  });
+  const csv = '\ufeff' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
+  downloadFile(csv, 'mn-pos-attendance-' + todayKey() + '.csv', 'text/csv;charset=utf-8');
+  toast('Attendance history exported', 'success');
+}
+
+/* ============================================================
+   EVENT HANDLERS
+   ============================================================ */
+const MANAGER_ONLY_ACTIONS = new Set([
+  'product-add', 'product-edit', 'categories-manage', 'category-add', 'category-delete',
+  'staff-add', 'staff-edit', 'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
+  'report-range', 'report-export', 'goto-products', 'clear-products-filter',
+  'checklist-manage', 'checklist-edit', 'checklist-delete', 'checklist-move',
+  'cup-manager-edit', 'export-cup-history',
+  'attendance-review', 'attendance-note-add', 'attendance-note-delete', 'export-attendance'
+]);
+
+function handleDocumentClick(e) {
+  const navEl = e.target.closest('[data-nav]');
+  if (navEl && !$('#app').hidden) {
+    e.preventDefault();
+    navigate(navEl.dataset.nav);
+    return;
+  }
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+  if (MANAGER_ONLY_ACTIONS.has(action) && !isManager()) {
+    toast('Manager access required.', 'error');
+    return;
+  }
+  switch (action) {
+    case 'close-modal': closeModal(); break;
+    case 'help': openHelp(); break;
+
+    case 'set-category':
+      posCategory = el.dataset.category || 'all';
+      renderCategoryChips();
+      renderProductGrid();
+      break;
+    case 'clear-pos-search':
+      $('#productSearch').value = '';
+      posQuery = '';
+      renderCategoryChips();
+      renderProductGrid();
+      $('#productSearch').focus();
+      break;
+    case 'add-to-cart': addToCart(el.dataset.id); break;
+    case 'choose-size':
+      if (addToCart(el.dataset.id, el.dataset.variant)) closeModal();
+      break;
+    case 'cart-inc': updateCartQty(el.dataset.id, 1); break;
+    case 'cart-dec': updateCartQty(el.dataset.id, -1); break;
+    case 'cart-remove': removeCartItem(el.dataset.id); break;
+    case 'charge': openPayment(); break;
+    case 'open-discount': openDiscount(); break;
+    case 'remove-discount': removeDiscount(); break;
+    case 'remove-discount-modal': removeDiscount(); break;
+    case 'open-note': openOrderNote(); break;
+    case 'remove-note': removeOrderNote(); break;
+    case 'discount-type': setDiscountType(el.dataset.type); break;
+    case 'apply-discount': applyDiscount(); break;
+
+    case 'pay-method': selectPaymentMethod(el.dataset.method); break;
+    case 'tender-key': pressTender(el.dataset.key); break;
+    case 'quick-tender': setTender(el.dataset.value); break;
+    case 'tender-clear':
+      if (paymentCtx) { paymentCtx.tender = ''; updatePaymentUI(); }
+      break;
+    case 'confirm-payment': completeSale(); break;
+
+    case 'print-receipt': printReceipt(); break;
+    case 'view-order':
+      openReceipt(state.orders.find((o) => o.id === el.dataset.id));
+      break;
+    case 'refund-order': requestRefund(el.dataset.id); break;
+
+    case 'order-range':
+      ordersState.range = el.dataset.range || 'today';
+      renderOrdersPage();
+      break;
+    case 'clear-orders-search':
+      ordersState.search = '';
+      renderOrdersPage();
+      break;
+    case 'goto-pos': navigate('pos'); break;
+    case 'goto-products': navigate('products'); break;
+    case 'export-orders': exportOrdersCSV(ordersInRange(ordersState.range), ordersState.range); break;
+
+    case 'toggle-task': toggleDailyTask(el.dataset.id); break;
+    case 'cup-sleeves-step': cupSleevesStep(el.dataset.delta); break;
+    case 'cup-add-sleeve': addSleeveToday(); break;
+    case 'cup-edit-opening': startEditOpening(); break;
+    case 'cup-cancel-edit-opening': cancelEditOpening(); break;
+    case 'cup-manager-edit': openCupEditModal(el.dataset.date); break;
+    case 'checklist-manage': openChecklistManageModal(); break;
+    case 'checklist-edit': openChecklistItemModal(el.dataset.id); break;
+    case 'checklist-delete': deleteChecklistItem(el.dataset.id); break;
+    case 'checklist-move': moveChecklistItem(el.dataset.id, Number(el.dataset.dir) || 0); break;
+    case 'export-cup-history': exportCupHistoryCSV(); break;
+    case 'daily-history-toggle':
+      dailyState.showAllHistory = !dailyState.showAllHistory;
+      renderDailyPage();
+      break;
+
+    case 'attendance-clock-in': clockInNow(); break;
+    case 'attendance-clock-out': clockOutNow(); break;
+    case 'attendance-review': openAttendanceReviewModal(el.dataset.date, el.dataset.id); break;
+    case 'attendance-note-add': addAttendanceNoteFromModal(); break;
+    case 'attendance-note-delete': deleteAttendanceNote(el.dataset.date, el.dataset.id, el.dataset.note); break;
+    case 'attendance-date-today':
+      attendanceState.date = todayKey();
+      renderAttendancePage();
+      break;
+    case 'attendance-history-toggle':
+      attendanceState.showAllHistory = !attendanceState.showAllHistory;
+      renderAttendancePage();
+      break;
+    case 'export-attendance': exportAttendanceCSV(); break;
+
+    case 'product-add': openProductModal(); break;
+    case 'product-edit': openProductModal(el.dataset.id); break;
+    case 'product-delete': requestDeleteProduct(el.dataset.id); break;
+    case 'categories-manage': openCategoriesModal(); break;
+    case 'category-add': addCategory(); break;
+    case 'category-delete': deleteCategory(el.dataset.id); break;
+    case 'pick-emoji': {
+      const input = $('#productEmoji');
+      if (input) input.value = el.dataset.emoji || '🛍️';
+      const preview = $('#productEmojiPreview');
+      if (preview) preview.textContent = el.dataset.emoji || '🛍️';
+      break;
+    }
+    case 'pick-color': {
+      const hidden = $('#productColor');
+      if (hidden) hidden.value = el.dataset.color;
+      $$('.color-btn').forEach((b) => b.classList.toggle('active', b === el));
+      const preview = $('#productEmojiPreview');
+      if (preview) preview.style.background = hexToRgba(el.dataset.color, 0.14);
+      break;
+    }
+    case 'pick-staff-color': {
+      const hidden = $('#staffColor');
+      if (hidden) hidden.value = el.dataset.color;
+      $$('.color-btn').forEach((b) => b.classList.toggle('active', b === el));
+      break;
+    }
+    case 'clear-products-filter':
+      productsState = { search: '', category: 'all' };
+      renderProductsPage();
+      break;
+
+    case 'staff-add': openStaffModal(); break;
+    case 'staff-edit': openStaffModal(el.dataset.id); break;
+
+    case 'report-range':
+      reportRange = el.dataset.range || 'today';
+      renderReportsPage();
+      break;
+    case 'report-export': {
+      const start = rangeStart(reportRange);
+      const orders = state.orders.filter((o) => new Date(o.createdAt) >= start)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      exportOrdersCSV(orders, reportRange);
+      break;
+    }
+
+    case 'export-backup': exportBackup(); break;
+    case 'import-backup': $('#importFile').click(); break;
+    case 'clear-sales':
+      confirmDialog({
+        title: 'Clear all sales history?',
+        message: 'This permanently deletes <b>' + state.orders.length + ' order' + (state.orders.length === 1 ? '' : 's') + '</b> and resets receipt numbers to #1001. Products, staff, settings, cup counts, checklists, attendance and manager notes are kept. Export a backup first if you want to keep a copy.',
+        confirmText: 'Clear sales history',
+        onConfirm: () => {
+          state.orders = [];
+          state.counters.nextOrder = 1001;
+          persistState();
+          renderSettingsPage();
+          toast('Sales history cleared', 'info');
+        }
+      });
+      break;
+    case 'factory-reset':
+      confirmDialog({
+        title: 'Reset everything?',
+        message: 'All products, staff, settings, sales, cup counts, attendance reviews and manager notes on this device will be replaced with the original demo store. This cannot be undone.',
+        confirmText: 'Reset to demo',
+        onConfirm: () => {
+          storage.remove(STORAGE_KEY);
+          storage.sessionRemove(CART_KEY);
+          location.reload();
+        }
+      });
+      break;
+    default: break;
+  }
+}
+
+function handleDocumentSubmit(e) {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const type = form.dataset.form;
+  if (!type) return;
+  e.preventDefault();
+  if (type === 'product') saveProduct(form);
+  else if (type === 'staff') saveStaff(form);
+  else if (type === 'settings') saveSettings(form);
+  else if (type === 'order-note') saveOrderNote(form);
+  else if (type === 'manager-auth') submitManagerAuth(form);
+  else if (type === 'cup-opening') saveCupOpening(form);
+  else if (type === 'cup-closing') saveCupClosing(form);
+  else if (type === 'cup-edit') saveCupEdit(form);
+  else if (type === 'checklist-add') saveChecklistAdd(form);
+  else if (type === 'checklist-item') saveChecklistItem(form);
+  else if (type === 'attendance-review') saveAttendanceReview(form);
+}
+
+function handleDocumentInput(e) {
+  const target = e.target;
+  if (target.id === 'ordersSearchInput') {
+    ordersState.search = target.value;
+    renderOrdersBody();
+  } else if (target.id === 'productAdminSearch') {
+    productsState.search = target.value;
+    renderProductsBody();
+  } else if (target.id === 'discountValue') {
+    updateDiscountPreview();
+  } else if (target.id === 'cupOpeningCount') {
+    dailyState.drafts.opening = target.value;
+    updateCupLivePreview();
+  } else if (target.id === 'cupOpeningSleeves') {
+    dailyState.drafts.sleeves = target.value;
+    updateCupLivePreview();
+  } else if (target.id === 'cupClosingCount') {
+    dailyState.drafts.closing = target.value;
+    updateCupLivePreview();
+  } else if (target.id === 'cupEditOpening' || target.id === 'cupEditSleeves' || target.id === 'cupEditClosing') {
+    updateCupLivePreview();
+  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
+    updateAttendanceSuggestionFromDom();
+  } else if (target.id === 'attReviewNoteText') {
+    const noteError = $('#attNoteError');
+    if (noteError) noteError.textContent = '';
+  }
+}
+
+function handleDocumentChange(e) {
+  const target = e.target;
+  if (target.id === 'productCategoryFilter') {
+    productsState.category = target.value;
+    renderProductsBody();
+  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
+    updateAttendanceSuggestionFromDom();
+  } else if (target.name === 'theme') {
+    state.settings.theme = target.value === 'dark' ? 'dark' : 'light';
+    applyTheme(state.settings.theme);
+    persistState();
+  } else if (target.id === 'attendanceDate') {
+    const value = String(target.value || '');
+    attendanceState.date = /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= todayKey() ? value : todayKey();
+    attendanceState.showAllHistory = false;
+    if (currentView === 'attendance') renderAttendancePage();
+  }
+}
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+function init() {
+  state = loadState();
+  applyTheme(state.settings.theme);
+  renderLogin();
+  bindEvents();
+  tickClock();
+  setInterval(tickClock, 15000);
+  if (lastDataWarning) {
+    setTimeout(() => toast('Saved data could not be read — demo data restored.', 'error'), 500);
+  }
+  if (!storage.available) {
+    setTimeout(() => toast('Browser storage is blocked. Sales will not persist on this device.', 'error'), 1100);
+  }
+}
+
+init();
