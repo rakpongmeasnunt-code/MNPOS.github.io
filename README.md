@@ -51,6 +51,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - **Cup count history** lists every recorded day with opening, sleeves, closing, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
 - **Daily checklist:** tasks are grouped into **Opening**, **Shift Handover** and **Closing**. Staff tick tasks off as they finish them, and every tick shows who did it and when. Ticks reset automatically each morning.
 - Staff cannot add, edit, reorder or delete checklist tasks — only managers can.
+- **Expenses:** anyone on shift can record what they bought (ice, milk, restock, etc.) with the **amount**, a **note**, and an optional **receipt photo** (JPG, PNG, WebP or GIF). Entries are time-stamped with who recorded them, and managers can delete mistakes. Only the **head manager** can see the daily and period **total** spend; everyone else sees the entries without the running total.
 
 ### Attendance (everyone signs in; head manager / manager reviews)
 - Every staff member gets a **My shift** card. Clock in at the start of a shift and clock out at the end; MN POS records the exact times, hours worked and today's checklist progress.
@@ -81,10 +82,12 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Cash, card and ABA payment mix.
 - Top products and team leaderboard.
 - Low-stock list with a shortcut to the product catalog.
+- **Expenses** for the selected period, with the total spend. The total figure is shown only to the **head manager**; other managers see the entries with the total masked.
 - Export the selected period to CSV.
 
 ### Staff (manager)
 - Add staff, change names, roles, scheduled shift hours and 4-digit PINs.
+- Upload a **profile photo** for any staff member (JPG, PNG, WebP or GIF). It replaces their initials in the top bar, shift card, staff list, reports and attendance pages. Use **Change photo** to replace it or **Remove photo** to go back to colored initials.
 - Roles: **Cashier** (POS, Orders, Daily, Attendance), **Manager** (full store access plus attendance review) and **Head Manager** (full store access plus attendance sign-off).
 - Deactivate someone who leaves: they can no longer sign in, but their sales history, attendance and notes stay intact.
 - At least one active head manager or manager account is always required.
@@ -96,6 +99,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 ### Settings (manager)
 - Store name, address, phone, currency symbol and tax rate.
+- **Dual currency (USD + Riel):** enter the **Riel exchange rate** (1 $ = ? ៛) and every dollar amount automatically shows its Riel equivalent alongside — in the register, cart, totals, receipts and reports. Leave the rate blank for a single currency.
 - Receipt footer and demo PIN hints.
 - Light or dark theme.
 - Export a full JSON backup, restore a backup, clear sales history, or reset this phone.

@@ -188,6 +188,8 @@ function defaultSettings() {
     address: '123 High Street\nSpringfield',
     phone: '(555) 010-2030',
     currency: '$',
+    rielRate: 0,
+    rielSymbol: '៛',
     taxRate: 8.5,
     receiptFooter: 'Thank you for visiting!\nSee you again soon.',
     showDemoHints: true,
@@ -676,6 +678,8 @@ function normalizeState(raw) {
   data.counters.nextOrder = Math.max(Number(data.counters.nextOrder) || 1001, maxNo + 1);
   data.settings.taxRate = clamp(Number(data.settings.taxRate) || 0, 0, 100);
   data.settings.currency = String(data.settings.currency || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
+  data.settings.rielRate = clamp(Number(data.settings.rielRate) || 0, 0, 999999);
+  data.settings.rielSymbol = String(data.settings.rielSymbol || '៛').trim().replace(/[<>&"']/g, '').slice(0, 4) || '៛';
   data.settings.theme = data.settings.theme === 'dark' ? 'dark' : 'light';
   if (data.settings.storeName === 'Nova Cafe') data.settings.storeName = 'MN Cafe';
   return data;
@@ -1799,12 +1803,25 @@ function cartStockRequirements() {
 /* ============================================================
    FORMATTING
    ============================================================ */
+function moneyRielStr(usdAmount) {
+  const rate = Number(state.settings.rielRate) || 0;
+  const n = Number(usdAmount) || 0;
+  if (!rate || n === 0) return '';
+  const riel = Math.round(n * rate);
+  return (state.settings.rielSymbol || '៛') + riel.toLocaleString('en-US');
+}
 function money(value, symbol) {
-  const cur = symbol === undefined ? (state.settings.currency || '$') : symbol;
+  const storeCur = state.settings.currency || '$';
+  const cur = symbol === undefined ? storeCur : symbol;
   const n = Number(value) || 0;
   const sign = n < 0 ? '-' : '';
   const formatted = Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return sign + cur + formatted;
+  const base = sign + cur + formatted;
+  if (cur === storeCur) {
+    const riel = moneyRielStr(n);
+    return riel ? base + ' · ' + riel : base;
+  }
+  return base;
 }
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -4142,6 +4159,11 @@ function renderSettingsPage() {
               </div>
             </div>
             <div class="field">
+              <label for="setRielRate">Riel exchange rate <span class="field-hint" style="font-weight:400">(1 ${esc(s.currency)} = ? ៛ — optional)</span></label>
+              <div class="input-affix"><span class="affix">1${esc(s.currency)} =</span><input class="input" id="setRielRate" name="rielRate" type="number" min="0" step="1" value="${s.rielRate ? Number(s.rielRate) : ''}" placeholder="e.g. 4100" /><span class="affix suffix">៛</span></div>
+              <p class="field-hint">Leave blank for a single currency. When set, every ${esc(s.currency)} amount also shows its Riel equivalent (${esc(s.currency)} × rate).</p>
+            </div>
+            <div class="field">
               <label for="setAddress">Address</label>
               <textarea class="textarea" id="setAddress" name="address" maxlength="160" rows="2">${esc(s.address)}</textarea>
             </div>
@@ -4240,14 +4262,18 @@ function saveSettings(form) {
   const storeName = String(data.get('storeName') || '').trim();
   const currency = String(data.get('currency') || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
   const taxRate = Number(data.get('taxRate'));
+  const rielRateRaw = String(data.get('rielRate') || '').trim();
+  const rielRate = rielRateRaw === '' ? 0 : Number(rielRateRaw);
   if (!storeName) { toast('Store name cannot be empty.', 'error'); return; }
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) { toast('Tax rate must be between 0 and 100.', 'error'); return; }
+  if (!Number.isFinite(rielRate) || rielRate < 0 || rielRate > 999999) { toast('Riel rate must be a positive number.', 'error'); return; }
   state.settings = {
     ...state.settings,
     storeName,
     address: String(data.get('address') || '').trim(),
     phone: String(data.get('phone') || '').trim(),
     currency,
+    rielRate: round2(rielRate),
     taxRate: round2(taxRate),
     receiptFooter: String(data.get('receiptFooter') || '').trim(),
     showDemoHints: data.get('showDemoHints') === 'on',
