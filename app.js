@@ -5,7 +5,17 @@
    ============================================================ */
 const STORAGE_KEY = 'novapos.v1';
 const CART_KEY = 'novapos.cart.v1';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
+
+/* ---------- shared store (Supabase) ---------- */
+const CLOUD_URL = 'https://bmorckdtjeqfiikkovpy.supabase.co';
+const CLOUD_KEY = 'sb_publishable_gDR2pyDWZv2U-dGvG4OJ2Q_tjxz-ig6';
+const CLOUD_ENABLED = true;
+const CLOUD_SESSION_KEY = 'novapos.cloud.session.v1';
+const CLOUD_EMAIL_KEY = 'novapos.cloud.email.v1';
+const CLOUD_SYNC_KEY = 'novapos.sync.v1';
+const CLOUD_POLL_MS = 15000;
+const CLOUD_TIMEOUT_MS = 20000;
 const LOW_STOCK = 5;
 const CUPS_PER_SLEEVE = 50;
 const ATTENDANCE_GRACE = 5;
@@ -138,6 +148,25 @@ let lastDataWarning = false;
 let dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
 let checklistCtx = { phase: 'opening' };
 let attendanceState = { date: null, showAllHistory: false };
+
+/* ---------- cloud / sync runtime ---------- */
+let cloudSession = null;
+let cloudHadLocalData = false;
+let cloudBusy = false;
+let syncStarted = false;
+let syncVersion = 0;
+let syncBaseState = null;
+let pendingPatchOps = [];
+let pendingQueue = [];
+let syncBusy = false;
+let syncTimer = null;
+let syncPollTimer = null;
+let syncStatus = 'offline';
+let syncLastError = '';
+let syncLastAt = 0;
+let syncRetryDelay = 2000;
+let suppressDiffDepth = 0;
+let bootstrapCtx = null;
 
 /* ============================================================
    DEFAULT / DEMO DATA
@@ -633,12 +662,875 @@ function loadState() {
 }
 
 function persistState(target) {
-  return storage.set(STORAGE_KEY, JSON.stringify(target || state));
+  const doc = target || state;
+  if (!doc) return false;
+  const ok = storage.set(STORAGE_KEY, JSON.stringify(doc));
+  if (!ok) return false;
+  if (target) return true;
+
+  if (syncStarted && cloudSession) {
+    if (suppressDiffDepth === 0 && syncBaseState) {
+      try {
+        const ops = [];
+        diffState(syncBaseState, doc, [], ops);
+        if (ops.length) {
+          mergePendingOps(ops);
+          saveSyncState();
+          scheduleSync(450);
+        }
+      } catch (err) {
+        console.error('MN POS: could not queue cloud changes', err);
+      }
+    }
+    syncBaseState = jsonClone(doc);
+  }
+  return true;
 }
 
 function isQuotaError(err) {
   if (!err) return false;
   return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014;
+}
+
+/* ============================================================
+   SHARED STORE — cloud auth, sync and offline queue
+   ============================================================ */
+class CloudError extends Error {
+  constructor(message, status, code) {
+    super(message);
+    this.name = 'CloudError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function jsonClone(value) {
+  try { return JSON.parse(JSON.stringify(value)); } catch (e) { return value; }
+}
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+function isIdArray(value) {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => isPlainObject(item) && typeof item.id === 'string' && item.id);
+}
+function newOpId() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch (e) { /* fall through */ }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : ((r & 0x3) | 0x8)).toString(16);
+  });
+}
+
+function diffState(base, next, path, ops) {
+  if (base === next) return;
+  if (Array.isArray(base) && Array.isArray(next) && (isIdArray(base) || isIdArray(next))) {
+    const baseMap = new Map(base.filter((x) => isPlainObject(x) && typeof x.id === 'string').map((x) => [x.id, x]));
+    const nextMap = new Map(next.filter((x) => isPlainObject(x) && typeof x.id === 'string').map((x) => [x.id, x]));
+    nextMap.forEach((item, id) => {
+      if (!baseMap.has(id)) ops.push({ op: 'set', path: path.concat(id), value: item });
+      else diffState(baseMap.get(id), item, path.concat(id), ops);
+    });
+    baseMap.forEach((item, id) => {
+      if (!nextMap.has(id)) ops.push({ op: 'del', path: path.concat(id) });
+    });
+    return;
+  }
+  if (Array.isArray(base) || Array.isArray(next)) {
+    ops.push({ op: 'set', path, value: next === undefined ? null : next });
+    return;
+  }
+  if (isPlainObject(base) && isPlainObject(next)) {
+    Object.keys(next).forEach((key) => {
+      if (!(key in base)) ops.push({ op: 'set', path: path.concat(key), value: next[key] });
+      else diffState(base[key], next[key], path.concat(key), ops);
+    });
+    Object.keys(base).forEach((key) => {
+      if (!(key in next)) ops.push({ op: 'del', path: path.concat(key) });
+    });
+    return;
+  }
+  ops.push({ op: 'set', path, value: next === undefined ? null : next });
+}
+
+function mergePendingOps(newOps) {
+  for (const op of newOps) {
+    if (!op || !Array.isArray(op.path) || !op.op) continue;
+    const key = op.path.join('\u0001');
+    pendingPatchOps = pendingPatchOps.filter((existing) => {
+      if (!existing || !Array.isArray(existing.path)) return false;
+      const existingKey = existing.path.join('\u0001');
+      return !(existingKey === key || existingKey.startsWith(key + '\u0001'));
+    });
+    pendingPatchOps.push(op);
+  }
+  if (pendingPatchOps.length > 2000) {
+    pendingPatchOps = [{ op: 'replace', path: [], value: jsonClone(state) }];
+  }
+}
+
+function pendingCount() {
+  return pendingPatchOps.length + pendingQueue.length;
+}
+
+function loadCloudSession() {
+  const raw = storage.get(CLOUD_SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || !data.refreshToken) return null;
+    return data;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveCloudSession(data) {
+  cloudSession = data || null;
+  if (cloudSession) storage.set(CLOUD_SESSION_KEY, JSON.stringify(cloudSession));
+  else storage.remove(CLOUD_SESSION_KEY);
+}
+
+function loadSyncState() {
+  const raw = storage.get(CLOUD_SYNC_KEY);
+  if (!raw) return;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return;
+    syncVersion = Math.max(0, Math.floor(Number(data.version) || 0));
+    if (Array.isArray(data.pending)) {
+      pendingPatchOps = data.pending.filter((op) => op && typeof op.op === 'string' && Array.isArray(op.path));
+    }
+    if (Array.isArray(data.queue)) {
+      pendingQueue = data.queue.filter((item) => item && typeof item.kind === 'string' && item.opId);
+    }
+  } catch (err) {
+    console.warn('MN POS: could not read the cloud queue', err);
+  }
+}
+
+function saveSyncState() {
+  const ok = storage.set(CLOUD_SYNC_KEY, JSON.stringify({
+    version: syncVersion,
+    pending: pendingPatchOps,
+    queue: pendingQueue
+  }));
+  if (!ok && pendingCount()) {
+    console.warn('MN POS: could not save the cloud queue on this phone');
+  }
+}
+
+function isCloudNetworkError(err) {
+  if (!err) return true;
+  if (err.name === 'AbortError') return true;
+  if (err instanceof TypeError) return true;
+  return typeof err.status !== 'number';
+}
+
+function applyAuthData(data, email) {
+  if (!data || !data.access_token) throw new CloudError('The store sign-in did not return a session.', 401);
+  saveCloudSession({
+    email: (data.user && data.user.email) || email || cloudSession && cloudSession.email || '',
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || (cloudSession && cloudSession.refreshToken) || '',
+    expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+    userId: (data.user && data.user.id) || (cloudSession && cloudSession.userId) || ''
+  });
+  if (cloudSession.email) storage.set(CLOUD_EMAIL_KEY, cloudSession.email);
+}
+
+async function cloudHttp(path, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeout || CLOUD_TIMEOUT_MS);
+  try {
+    const headers = Object.assign({ apikey: CLOUD_KEY }, opts.headers || {});
+    if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
+    if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    const res = await fetch(CLOUD_URL + path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body,
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch (e) { data = null; }
+    }
+    if (!res.ok) {
+      const message = (data && (data.msg || data.message || data.error_description || data.hint))
+        || ('The shared store returned an error (' + res.status + ').');
+      throw new CloudError(message, res.status, data && (data.code || data.error_code));
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ensureCloudToken() {
+  if (!cloudSession || !cloudSession.refreshToken) {
+    const err = new CloudError('Connect this phone to the shared store.', 401);
+    err.auth = true;
+    throw err;
+  }
+  if (cloudSession.accessToken && Number(cloudSession.expiresAt) > Date.now() + 60000) return;
+  try {
+    const data = await cloudHttp('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: cloudSession.refreshToken })
+    });
+    applyAuthData(data, cloudSession.email);
+  } catch (err) {
+    if (err.status === 400 || err.status === 401) {
+      const email = cloudSession && cloudSession.email;
+      saveCloudSession(null);
+      if (email) storage.set(CLOUD_EMAIL_KEY, email);
+      const authErr = new CloudError('The store sign-in has expired. Reconnect this phone.', 401);
+      authErr.auth = true;
+      throw authErr;
+    }
+    throw err;
+  }
+}
+
+async function cloudRpc(fn, args) {
+  await ensureCloudToken();
+  const call = () => cloudHttp('/rest/v1/rpc/' + fn, {
+    method: 'POST',
+    token: cloudSession.accessToken,
+    body: JSON.stringify(args || {})
+  });
+  try {
+    return await call();
+  } catch (err) {
+    if (err.status === 401 && cloudSession) {
+      cloudSession.expiresAt = 0;
+      await ensureCloudToken();
+      return call();
+    }
+    throw err;
+  }
+}
+
+function scheduleSync(delay) {
+  if (!CLOUD_ENABLED || !cloudSession || !syncStarted) return;
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    flushCloud({ silent: true });
+  }, Math.max(50, delay || 500));
+}
+
+function startCloudSync() {
+  if (!CLOUD_ENABLED || !cloudSession) return;
+  syncStarted = true;
+  if (!syncBaseState) syncBaseState = jsonClone(state);
+  updateSyncUi(pendingCount() ? 'pending' : 'syncing');
+  if (!syncPollTimer) {
+    syncPollTimer = setInterval(() => {
+      if (!document.hidden) flushCloud({ silent: true });
+    }, CLOUD_POLL_MS);
+  }
+  flushCloud({ silent: true });
+}
+
+function stopCloudSync() {
+  syncStarted = false;
+  if (syncPollTimer) clearInterval(syncPollTimer);
+  syncPollTimer = null;
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = null;
+  syncStatus = 'local';
+  updateSyncUi('local');
+}
+
+async function flushCloud(opts = {}) {
+  if (!CLOUD_ENABLED || !cloudSession || !syncStarted || syncBusy) return;
+  if (!navigator.onLine) {
+    updateSyncUi('offline');
+    return;
+  }
+  syncBusy = true;
+  updateSyncUi('syncing');
+  let changed = false;
+  try {
+    await ensureCloudToken();
+
+    while (pendingQueue.length) {
+      const item = pendingQueue[0];
+      let res;
+      try {
+        res = await sendQueueItem(item);
+      } catch (err) {
+        if (isCloudNetworkError(err) || err.status === 401 || err.status === 403) throw err;
+        handleQueueFailure(item, err);
+        pendingQueue.shift();
+        saveSyncState();
+        changed = true;
+        continue;
+      }
+      pendingQueue.shift();
+      saveSyncState();
+      if (res && Array.isArray(res.soldOut) && res.soldOut.length) {
+        const names = res.soldOut.map((id) => (getProduct(id) || {}).name).filter(Boolean);
+        if (names.length) toast('Out of stock: ' + names.slice(0, 3).join(', '), 'info');
+      }
+      if (await applyServerResponse(res)) changed = true;
+    }
+
+    if (pendingPatchOps.length) {
+      const batch = pendingPatchOps.slice();
+      const patch = {
+        ops: batch.map((op) => {
+          if (op.op === 'del') return { op: 'del', path: op.path };
+          return { op: op.op, path: op.path, value: op.value };
+        })
+      };
+      const res = await cloudRpc('apply_store_patch', {
+        p_op_id: newOpId(),
+        p_since_version: syncVersion,
+        p_patch: patch
+      });
+      if (await applyServerResponse(res)) changed = true;
+      const sent = new Set(batch);
+      pendingPatchOps = pendingPatchOps.filter((op) => !sent.has(op));
+      syncBaseState = jsonClone(state);
+      saveSyncState();
+    } else if (!opts.skipPoll) {
+      const res = await cloudRpc('get_store_events', { p_since_version: syncVersion });
+      if (await applyServerResponse(res)) changed = true;
+    }
+
+    syncLastError = '';
+    syncLastAt = Date.now();
+    syncRetryDelay = 2000;
+    updateSyncUi(pendingCount() ? 'pending' : 'synced');
+  } catch (err) {
+    if (err && err.auth) {
+      syncLastError = err.message;
+      updateSyncUi('error');
+      if (!opts.silent) toast(err.message, 'error');
+      stopPollingOnly();
+    } else if (isCloudNetworkError(err)) {
+      updateSyncUi('offline');
+      if (!opts.silent) toast('No connection — changes are saved and will sync later.', 'info');
+      scheduleSync(8000);
+    } else {
+      syncLastError = (err && err.message) || 'The shared store could not sync.';
+      updateSyncUi('error');
+      if (!opts.silent) toast(syncLastError, 'error');
+      scheduleSync(syncRetryDelay);
+      syncRetryDelay = Math.min(syncRetryDelay * 2, 30000);
+    }
+  } finally {
+    syncBusy = false;
+    if (syncStarted && pendingCount() && navigator.onLine && !syncTimer) scheduleSync(2500);
+  }
+  if (changed) refreshAfterCloudSync();
+}
+
+function stopPollingOnly() {
+  if (syncPollTimer) clearInterval(syncPollTimer);
+  syncPollTimer = null;
+}
+
+async function sendQueueItem(item) {
+  if (item.kind === 'checkout') {
+    return cloudRpc('checkout_store', {
+      p_op_id: item.opId,
+      p_since_version: syncVersion,
+      p_payload: item.payload
+    });
+  }
+  if (item.kind === 'refund') {
+    return cloudRpc('refund_store', {
+      p_op_id: item.opId,
+      p_since_version: syncVersion,
+      p_order_id: item.payload.orderId,
+      p_refunded_by: item.payload.refundedBy || 'Manager'
+    });
+  }
+  if (item.kind === 'replace') {
+    return cloudRpc('replace_store_state', {
+      p_op_id: item.opId,
+      p_since_version: syncVersion,
+      p_new_state: item.payload.state
+    });
+  }
+  throw new CloudError('Unknown sync operation.', 400);
+}
+
+function handleQueueFailure(item, err) {
+  const orderId = item && item.payload && item.payload.orderId;
+  if (orderId) {
+    const order = state.orders.find((o) => o.id === orderId);
+    if (order) {
+      order.syncPending = false;
+      order.syncError = (err && err.message) || 'Could not sync';
+    }
+  }
+  storage.set(STORAGE_KEY, JSON.stringify(state));
+  syncBaseState = jsonClone(state);
+  toast('One change could not sync: ' + ((err && err.message) || 'unknown error'), 'error');
+}
+
+async function applyServerResponse(res) {
+  if (!res || typeof res !== 'object') return false;
+  if (res.exists === false) return false;
+
+  if (res.reset) {
+    await reloadStoreFromCloud();
+    return true;
+  }
+
+  let changed = false;
+  const events = Array.isArray(res.events) ? res.events : [];
+  for (const event of events) {
+    const ops = event && event.delta && Array.isArray(event.delta.ops) ? event.delta.ops : [];
+    for (const op of ops) {
+      applyLocalPatchOp(op);
+      changed = true;
+    }
+  }
+  const version = Number(res.version);
+  if (Number.isFinite(version) && version > syncVersion) {
+    syncVersion = version;
+    changed = true;
+  }
+  if (changed) {
+    storage.set(STORAGE_KEY, JSON.stringify(state));
+    syncBaseState = jsonClone(state);
+    saveSyncState();
+  }
+  return changed;
+}
+
+function applyLocalPatchOp(op) {
+  if (!op || typeof op.op !== 'string') return;
+  if (op.op === 'replace') {
+    if (op.value && typeof op.value === 'object') state = normalizeState(op.value);
+    return;
+  }
+  if (!Array.isArray(op.path) || !op.path.length) return;
+  let node = state;
+  for (let i = 0; i < op.path.length - 1; i += 1) {
+    const segment = op.path[i];
+    if (Array.isArray(node)) {
+      let idx = node.findIndex((item) => item && item.id === segment);
+      if (idx < 0) {
+        if (op.op === 'del') return;
+        node.push({ id: segment });
+        idx = node.length - 1;
+      }
+      node = node[idx];
+    } else if (isPlainObject(node)) {
+      if (node[segment] === undefined) {
+        if (op.op === 'del') return;
+        node[segment] = {};
+      }
+      node = node[segment];
+    } else {
+      return;
+    }
+  }
+  const last = op.path[op.path.length - 1];
+  if (Array.isArray(node)) {
+    const idx = node.findIndex((item) => item && item.id === last);
+    if (op.op === 'del') {
+      if (idx >= 0) node.splice(idx, 1);
+      return;
+    }
+    const value = op.value !== undefined ? op.value : null;
+    if (idx >= 0) {
+      node[idx] = (isPlainObject(value) ? Object.assign({}, value, { id: last }) : value);
+    } else {
+      node.push(isPlainObject(value) ? Object.assign({}, value, { id: last }) : value);
+    }
+    return;
+  }
+  if (isPlainObject(node)) {
+    if (op.op === 'del') delete node[last];
+    else node[last] = op.value !== undefined ? op.value : null;
+  }
+}
+
+async function reloadStoreFromCloud() {
+  try {
+    const info = await cloudRpc('get_store_state', {});
+    if (!info || !info.exists) return false;
+    state = normalizeState(info.state);
+    storage.set(STORAGE_KEY, JSON.stringify(state));
+    syncVersion = Number(info.version) || 0;
+    syncBaseState = jsonClone(state);
+    pendingPatchOps = [];
+    saveSyncState();
+    applyTheme(state.settings.theme);
+    refreshAfterCloudSync();
+    toast('Store reloaded from the cloud.', 'info');
+    return true;
+  } catch (err) {
+    console.error('MN POS: could not reload the shared store', err);
+    return false;
+  }
+}
+
+function refreshAfterCloudSync() {
+  if (!session.staff) {
+    const login = $('#loginScreen');
+    if (login && !login.hidden) renderLogin();
+    updateCloudSettingsStatus();
+    return;
+  }
+  renderShell();
+  updateCloudSettingsStatus();
+  if (pendingReceipt) {
+    const fresh = state.orders.find((o) => o.id === pendingReceipt.id);
+    if (fresh && $('#modalBox .receipt-paper')) {
+      pendingReceipt = fresh;
+      openReceipt(fresh, { afterSale: Boolean($('#modalBox .receipt-success')) });
+      return;
+    }
+  }
+  if (!$('#modalRoot').hidden) return;
+  const active = document.activeElement;
+  if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+  if (currentView === 'pos') renderPOS();
+  else if (currentView === 'orders') renderOrdersPage();
+  else if (currentView === 'daily') renderDailyPage();
+  else if (currentView === 'attendance') renderAttendancePage();
+  else if (currentView === 'products') renderProductsPage();
+  else if (currentView === 'reports') renderReportsPage();
+  else if (currentView === 'staff') renderStaffPage();
+  else if (currentView === 'settings') renderSettingsPage();
+}
+
+/* ---------- sync status UI ---------- */
+function syncStatusLabel(state) {
+  if (state === 'syncing') return 'Syncing…';
+  if (state === 'offline') return 'Offline';
+  if (state === 'pending') return pendingCount() + ' to sync';
+  if (state === 'error') return 'Sync issue';
+  if (state === 'local') return 'This phone only';
+  return 'Synced';
+}
+
+function updateSyncUi(nextState) {
+  if (nextState) syncStatus = nextState;
+  const chip = $('#syncChip');
+  if (chip) {
+    chip.dataset.state = syncStatus;
+    const label = syncStatusLabel(syncStatus);
+    const text = $('#syncChipText');
+    if (text) text.textContent = label;
+    if (syncStatus === 'error') chip.title = 'Cloud sync issue: ' + (syncLastError || 'unknown error') + '. Click to retry.';
+    else if (syncStatus === 'offline') chip.title = 'No internet — changes are saved on this phone and sync later. Click to retry.';
+    else if (syncStatus === 'pending') chip.title = pendingCount() + ' change(s) waiting. Click to sync now.';
+    else chip.title = 'Shared store: ' + (cloudSession ? cloudSession.email : 'not connected') + '. Click to sync now.';
+  }
+  updateCloudSettingsStatus();
+}
+
+function cloudStatusMeta() {
+  if (!cloudSession) {
+    return {
+      state: 'local',
+      title: 'Not connected',
+      detail: 'Sign in to share products, sales and attendance with the other phones.'
+    };
+  }
+  const labels = {
+    synced: 'All changes are synced',
+    syncing: 'Syncing changes…',
+    pending: pendingCount() + ' change' + (pendingCount() === 1 ? '' : 's') + ' waiting to sync',
+    offline: 'Offline — changes are saved on this phone',
+    error: 'Sync issue — ' + (syncLastError || 'check the connection'),
+    local: 'Connected — waiting to sync'
+  };
+  return {
+    state: syncStatus,
+    title: 'Shared store',
+    detail: (cloudSession.email || 'Connected') + ' · ' + (labels[syncStatus] || 'Connected')
+  };
+}
+
+function updateCloudSettingsStatus() {
+  const meta = cloudStatusMeta();
+  const dot = $('#cloudStatusDot');
+  if (dot) dot.dataset.state = meta.state;
+  const title = $('#cloudStatusTitle');
+  if (title) title.textContent = meta.title;
+  const detail = $('#cloudStatusDetail');
+  if (detail) detail.textContent = meta.detail;
+  const versionEl = $('#cloudStatusVersion');
+  if (versionEl) versionEl.textContent = 'v' + syncVersion + (pendingCount() ? ' · ' + pendingCount() + ' waiting' : ' · up to date');
+}
+
+/* ---------- cloud screens ---------- */
+function renderCloudScreen() {
+  const store = state && state.settings ? state.settings.storeName || 'MN Store' : 'MN Store';
+  const nameEl = $('#cloudStoreName');
+  const badgeEl = $('#cloudStoreBadge');
+  if (nameEl) nameEl.textContent = store;
+  if (badgeEl) badgeEl.textContent = initials(store).slice(0, 1) || 'M';
+  const emailEl = $('#cloudEmail');
+  if (emailEl && !emailEl.value) {
+    emailEl.value = (cloudSession && cloudSession.email) || storage.get(CLOUD_EMAIL_KEY) || '';
+  }
+  document.title = 'Connect · ' + store;
+  if (state && state.settings) applyTheme(state.settings.theme);
+}
+
+function showCloudLoading(show, message) {
+  const loading = $('#cloudLoading');
+  if (loading) {
+    loading.hidden = !show;
+    const text = $('#cloudLoadingText');
+    if (text && message) text.textContent = message;
+  }
+  const form = $('#cloudForm');
+  if (form) form.hidden = Boolean(show);
+  const setup = $('#cloudSetup');
+  if (setup) setup.hidden = true;
+}
+
+function showCloudScreen(message) {
+  showCloudLoading(false);
+  const login = $('#loginScreen');
+  const app = $('#app');
+  const screen = $('#cloudScreen');
+  if (login) login.hidden = true;
+  if (app) app.hidden = true;
+  if (screen) screen.hidden = false;
+  const form = $('#cloudForm');
+  if (form) form.hidden = false;
+  const setup = $('#cloudSetup');
+  if (setup) setup.hidden = true;
+  bootstrapCtx = null;
+  showCloudError(message || '');
+  renderCloudScreen();
+  setCloudBusy(false);
+  setTimeout(() => {
+    const email = $('#cloudEmail');
+    const password = $('#cloudPassword');
+    if (email && !email.value) email.focus();
+    else if (password) password.focus();
+  }, 120);
+}
+
+function showPinScreen() {
+  showCloudLoading(false);
+  const screen = $('#cloudScreen');
+  if (screen) screen.hidden = true;
+  const app = $('#app');
+  if (app) app.hidden = true;
+  const login = $('#loginScreen');
+  if (login) login.hidden = false;
+  renderLogin();
+}
+
+function setCloudBusy(busy, label) {
+  cloudBusy = Boolean(busy);
+  const btn = $('#cloudConnectBtn');
+  if (btn) {
+    btn.disabled = cloudBusy;
+    btn.textContent = cloudBusy ? (label || 'Connecting…') : 'Connect store';
+  }
+  ['#cloudEmail', '#cloudPassword'].forEach((selector) => {
+    const el = $(selector);
+    if (el) el.disabled = cloudBusy;
+  });
+  const bootstrapBtn = $('#cloudBootstrapBtn');
+  if (bootstrapBtn) bootstrapBtn.disabled = cloudBusy;
+}
+
+function showCloudError(message) {
+  const el = $('#cloudError');
+  if (el) el.textContent = message || '';
+}
+
+async function handleCloudSubmit(event) {
+  if (event) event.preventDefault();
+  if (cloudBusy) return;
+  const email = String(($('#cloudEmail') || {}).value || '').trim().toLowerCase();
+  const password = String(($('#cloudPassword') || {}).value || '');
+  showCloudError('');
+  if (!email || !password) {
+    showCloudError('Enter the store email and password.');
+    return;
+  }
+  setCloudBusy(true, 'Connecting…');
+  try {
+    const data = await cloudHttp('/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    applyAuthData(data, email);
+    storage.set(CLOUD_EMAIL_KEY, email);
+    await finishCloudLogin();
+  } catch (err) {
+    if (err.status === 400) showCloudError('Wrong email or password.');
+    else if (isCloudNetworkError(err)) showCloudError('Cannot reach the shared store. Check the internet connection and try again.');
+    else showCloudError(err.message || 'Could not connect to the shared store.');
+    setCloudBusy(false);
+  }
+}
+
+async function finishCloudLogin() {
+  let info;
+  try {
+    info = await cloudRpc('get_store_state', {});
+  } catch (err) {
+    if (err.status === 403 || /member/i.test(err.message || '')) {
+      saveCloudSession(null);
+      throw new CloudError('That account is not connected to this store. Use the store login for this phone.', 403);
+    }
+    throw err;
+  }
+
+  if (!info || !info.exists) {
+    if (!cloudHadLocalData) {
+      saveCloudSession(null);
+      throw new CloudError('This phone has no saved store yet. First connect the phone that has your current data.');
+    }
+    bootstrapCtx = { state: jsonClone(state) };
+    showCloudBootstrap();
+    setCloudBusy(false);
+    return;
+  }
+
+  if (pendingCount() > 0 && syncVersion > 0) {
+    showPinScreen();
+    startCloudSync();
+    toast('Connected — sending saved changes…', 'info');
+    return;
+  }
+
+  adoptCloudState(info.state, info.version);
+  showPinScreen();
+  startCloudSync();
+  toast('Shared store connected', 'success');
+}
+
+function adoptCloudState(serverState, version) {
+  state = normalizeState(serverState);
+  storage.set(STORAGE_KEY, JSON.stringify(state));
+  syncVersion = Number(version) || 0;
+  syncBaseState = jsonClone(state);
+  pendingPatchOps = [];
+  pendingQueue = [];
+  saveSyncState();
+  cloudHadLocalData = true;
+  applyTheme(state.settings.theme);
+  renderLogin();
+}
+
+function showCloudBootstrap() {
+  if (!bootstrapCtx) return;
+  showCloudLoading(false);
+  const form = $('#cloudForm');
+  if (form) form.hidden = true;
+  const setup = $('#cloudSetup');
+  if (setup) setup.hidden = false;
+  const summary = $('#cloudSetupSummary');
+  if (summary) {
+    const s = bootstrapCtx.state;
+    summary.textContent = (s.products || []).length + ' products · '
+      + (s.staff || []).length + ' staff · '
+      + (s.orders || []).length + ' sales on this phone';
+  }
+  showCloudError('');
+}
+
+async function handleCloudBootstrap() {
+  if (!bootstrapCtx || cloudBusy) return;
+  setCloudBusy(true, 'Creating…');
+  try {
+    const res = await cloudRpc('bootstrap_store', { p_initial_state: bootstrapCtx.state });
+    if (res && res.state) state = normalizeState(res.state);
+    storage.set(STORAGE_KEY, JSON.stringify(state));
+    syncVersion = Number(res && res.version) || 1;
+    syncBaseState = jsonClone(state);
+    pendingPatchOps = [];
+    pendingQueue = [];
+    saveSyncState();
+    bootstrapCtx = null;
+    cloudHadLocalData = true;
+    applyTheme(state.settings.theme);
+    renderLogin();
+    showPinScreen();
+    startCloudSync();
+    toast('Shared store is ready — other phones can connect now.', 'success');
+  } catch (err) {
+    showCloudError(err.message || 'Could not create the shared store.');
+  } finally {
+    setCloudBusy(false);
+    if (bootstrapCtx) showCloudBootstrap();
+  }
+}
+
+function disconnectSharedStore() {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  if (pendingCount() > 0) {
+    toast('Sync all changes before disconnecting this phone.', 'error');
+    return;
+  }
+  confirmDialog({
+    title: 'Disconnect this phone?',
+    message: 'This phone will stop syncing with the shared store. Products and sales already saved in the cloud are not deleted. You will need the store login to reconnect.',
+    confirmText: 'Disconnect',
+    onConfirm: () => {
+      stopCloudSync();
+      saveCloudSession(null);
+      session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
+      storage.sessionRemove(CART_KEY);
+      closeCart(true);
+      showCloudScreen('This phone was disconnected from the shared store.');
+      toast('Phone disconnected', 'info');
+    }
+  });
+}
+
+async function pullStoreOnBoot() {
+  showCloudScreen();
+  showCloudLoading(true, 'Loading the shared store…');
+  try {
+    const info = await cloudRpc('get_store_state', {});
+    if (info && info.exists) {
+      adoptCloudState(info.state, info.version);
+      showCloudLoading(false);
+      showPinScreen();
+      startCloudSync();
+      return;
+    }
+    showCloudLoading(false);
+    if (!cloudHadLocalData) {
+      showCloudScreen('The shared store is empty. Connect the phone that has your current data first.');
+      saveCloudSession(null);
+      return;
+    }
+    bootstrapCtx = { state: jsonClone(state) };
+    showCloudBootstrap();
+  } catch (err) {
+    showCloudLoading(false);
+    if (cloudHadLocalData && isCloudNetworkError(err)) {
+      showPinScreen();
+      startCloudSync();
+      toast('Offline — using the saved copy on this phone.', 'info');
+      return;
+    }
+    if (err && err.auth) {
+      showCloudScreen(err.message);
+      return;
+    }
+    showCloudScreen(err.message || 'Could not load the shared store.');
+  }
 }
 
 function currentStaff() { return session.staff; }
