@@ -276,17 +276,7 @@ function seedState() {
   const staffById = Object.fromEntries(staff.map((s) => [s.id, s]));
   const productById = Object.fromEntries(products.map((p) => [p.id, p]));
   const specs = [
-    { mins: 45, staffId: 'stf_sam', method: 'card', items: [['prd_latte', 1], ['prd_croissant', 1]] },
-    { mins: 130, staffId: 'stf_jordan', method: 'cash', items: [['prd_club', 1], ['prd_cola', 1]] },
-    { mins: 215, staffId: 'stf_alex', method: 'card', items: [['prd_cappuccino', 2], ['prd_muffin', 1]] },
-    { mins: 1540, staffId: 'stf_sam', method: 'cash', items: [['prd_pizza', 1], ['prd_sparkling', 2]] },
-    { mins: 1685, staffId: 'stf_jordan', method: 'card', items: [['prd_americano', 1], ['prd_bagel', 1]] },
-    { mins: 3010, staffId: 'stf_alex', method: 'card', items: [['prd_mocha', 1], ['prd_cookies', 1]] },
-    { mins: 4475, staffId: 'stf_sam', method: 'cash', items: [['prd_chai', 2], ['prd_cinnamon', 2]] },
-    { mins: 5870, staffId: 'stf_jordan', method: 'card', items: [['prd_burger', 1], ['prd_chips', 1], ['prd_cola', 1]] },
-    { mins: 7310, staffId: 'stf_alex', method: 'cash', items: [['prd_latte', 1], ['prd_lemontea', 1]] },
-    { mins: 8740, staffId: 'stf_sam', method: 'card', items: [['prd_caesar', 1], ['prd_orangejuice', 1]] },
-    { mins: 8960, staffId: 'stf_jordan', method: 'cash', items: [['prd_espresso', 2], ['prd_croissant', 2]] }
+    
   ];
   const now = Date.now();
   const orders = specs.map((spec) => {
