@@ -5,7 +5,7 @@
    ============================================================ */
 const STORAGE_KEY = 'novapos.v1';
 const CART_KEY = 'novapos.cart.v1';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const LOW_STOCK = 5;
 const CUPS_PER_SLEEVE = 50;
 const ATTENDANCE_GRACE = 5;
@@ -25,6 +25,9 @@ const CHECKLIST_PHASES = [
 const HISTORY_PAGE = 14;
 const PRODUCT_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#22c55e'];
 const EMOJI_CHOICES = ['☕', '🍵', '🧋', '🥤', '🧊', '🥐', '🧁', '🍪', '🍩', '🍰', '🥯', '🥪', '🥗', '🍕', '🍔', '🍟', '🌮', '🍜', '🍿', '🍫', '🍎', '🍊', '🍋', '💧'];
+const PRODUCT_PHOTO_TARGET_LENGTH = 80000;
+const PRODUCT_PHOTO_MAX_LENGTH = 420000;
+const PRODUCT_PHOTO_MAX_UPLOAD = 15 * 1024 * 1024;
 const ATTENDANCE_TONES = [
   { id: 'positive', label: 'Praise' },
   { id: 'issue', label: 'Complaint' },
@@ -64,6 +67,7 @@ const ICONS = {
   tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42Z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
   upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>',
@@ -100,8 +104,12 @@ const hexToRgba = (hex, alpha) => {
 
 const storage = {
   available: true,
+  lastError: null,
   get(key) { try { return localStorage.getItem(key); } catch (e) { this.available = false; return null; } },
-  set(key, value) { try { localStorage.setItem(key, value); } catch (e) { this.available = false; } },
+  set(key, value) {
+    try { localStorage.setItem(key, value); this.lastError = null; return true; }
+    catch (e) { if (!isQuotaError(e)) this.available = false; this.lastError = e; return false; }
+  },
   remove(key) { try { localStorage.removeItem(key); } catch (e) { this.available = false; } },
   sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } },
   sessionSet(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* ignore */ } },
@@ -116,6 +124,9 @@ let posQuery = '';
 let posCategory = 'all';
 let ordersState = { range: 'today', search: '' };
 let productsState = { search: '', category: 'all' };
+let productPhotoDraft = '';
+let productPhotoBusy = false;
+let productPhotoJob = 0;
 let reportRange = 'today';
 let loginBuffer = '';
 let loginBusy = false;
@@ -276,7 +287,17 @@ function seedState() {
   const staffById = Object.fromEntries(staff.map((s) => [s.id, s]));
   const productById = Object.fromEntries(products.map((p) => [p.id, p]));
   const specs = [
-    
+    { mins: 45, staffId: 'stf_sam', method: 'card', items: [['prd_latte', 1], ['prd_croissant', 1]] },
+    { mins: 130, staffId: 'stf_jordan', method: 'cash', items: [['prd_club', 1], ['prd_cola', 1]] },
+    { mins: 215, staffId: 'stf_alex', method: 'card', items: [['prd_cappuccino', 2], ['prd_muffin', 1]] },
+    { mins: 1540, staffId: 'stf_sam', method: 'cash', items: [['prd_pizza', 1], ['prd_sparkling', 2]] },
+    { mins: 1685, staffId: 'stf_jordan', method: 'card', items: [['prd_americano', 1], ['prd_bagel', 1]] },
+    { mins: 3010, staffId: 'stf_alex', method: 'card', items: [['prd_mocha', 1], ['prd_cookies', 1]] },
+    { mins: 4475, staffId: 'stf_sam', method: 'cash', items: [['prd_chai', 2], ['prd_cinnamon', 2]] },
+    { mins: 5870, staffId: 'stf_jordan', method: 'card', items: [['prd_burger', 1], ['prd_chips', 1], ['prd_cola', 1]] },
+    { mins: 7310, staffId: 'stf_alex', method: 'cash', items: [['prd_latte', 1], ['prd_lemontea', 1]] },
+    { mins: 8740, staffId: 'stf_sam', method: 'card', items: [['prd_caesar', 1], ['prd_orangejuice', 1]] },
+    { mins: 8960, staffId: 'stf_jordan', method: 'cash', items: [['prd_espresso', 2], ['prd_croissant', 2]] }
   ];
   const now = Date.now();
   const orders = specs.map((spec) => {
@@ -383,6 +404,15 @@ function seedState() {
   };
 }
 
+function cleanProductPhoto(value) {
+  if (typeof value !== 'string') return '';
+  const photo = value.trim();
+  if (!photo || photo.length > PRODUCT_PHOTO_MAX_LENGTH) return '';
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(photo);
+  if (!match || match[2].length % 4 !== 0) return '';
+  return photo;
+}
+
 function normalizeProduct(product) {
   if (!product || typeof product !== 'object') return product;
   const normalized = { ...product };
@@ -408,6 +438,9 @@ function normalizeProduct(product) {
     delete normalized.variants;
     normalized.price = round2(Math.max(0, Number(normalized.price) || 0));
   }
+  const photo = cleanProductPhoto(product.photo);
+  if (photo) normalized.photo = photo;
+  else delete normalized.photo;
   return normalized;
 }
 
@@ -600,7 +633,12 @@ function loadState() {
 }
 
 function persistState(target) {
-  storage.set(STORAGE_KEY, JSON.stringify(target || state));
+  return storage.set(STORAGE_KEY, JSON.stringify(target || state));
+}
+
+function isQuotaError(err) {
+  if (!err) return false;
+  return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014;
 }
 
 function currentStaff() { return session.staff; }
@@ -614,6 +652,85 @@ function getProduct(id) { return state.products.find((p) => p.id === id); }
 function categoryName(id) { return (state.categories.find((c) => c.id === id) || {}).name || 'Uncategorized'; }
 function getStaff(id) { return state.staff.find((s) => s.id === id); }
 function nextOrderNumber() { return Number(state.counters.nextOrder) || 1001; }
+
+function productThumbHTML(baseClass, opts = {}) {
+  const photo = cleanProductPhoto(opts.photo);
+  const color = opts.color || PRODUCT_COLORS[0];
+  const classes = baseClass + (photo ? ' has-photo' : '') + (opts.extraClass ? ' ' + opts.extraClass : '');
+  const style = photo ? '' : `background:${hexToRgba(color, 0.14)}; color:${esc(color)}`;
+  const inner = photo
+    ? `<img src="${esc(photo)}" alt="" loading="lazy" draggable="false" />`
+    : esc(opts.emoji || '🛍️');
+  return `<span class="${classes}"${style ? ` style="${style}"` : ''}>${inner}</span>`;
+}
+function orderItemPhoto(item) {
+  if (!item || !item.productId) return '';
+  const p = getProduct(item.productId);
+  return p && p.photo ? p.photo : '';
+}
+function productPhotoHintText() {
+  return 'JPG, PNG, WebP or GIF up to 15 MB. Photos are cropped square and compressed on this device.';
+}
+function productPhotoFileError(file) {
+  if (!file) return 'Choose a photo to upload.';
+  const type = String(file.type || '').toLowerCase();
+  const name = String(file.name || '').toLowerCase();
+  const okType = /^image\/(png|jpe?g|webp|gif|bmp|avif)$/.test(type) || (!type && /\.(png|jpe?g|webp|gif|bmp|avif)$/.test(name));
+  if (!okType) return 'Choose an image file (JPG, PNG, WebP or GIF).';
+  if (file.size > PRODUCT_PHOTO_MAX_UPLOAD) return 'That photo is larger than 15 MB. Choose a smaller image.';
+  if (file.size <= 0) return 'That photo file is empty.';
+  return '';
+}
+function decodeProductPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('That image could not be opened. Try a different photo.'));
+    };
+    img.src = url;
+  });
+}
+async function compressProductPhoto(file) {
+  const img = await decodeProductPhoto(file);
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  if (!width || !height) throw new Error('That image could not be read. Try a different photo.');
+  const side = Math.min(width, height);
+  const sx = Math.floor((width - side) / 2);
+  const sy = Math.floor((height - side) / 2);
+  let best = '';
+  for (const max of [640, 520, 400]) {
+    const dim = Math.max(1, Math.min(max, side));
+    for (const mime of ['image/webp', 'image/jpeg']) {
+      const canvas = document.createElement('canvas');
+      canvas.width = dim;
+      canvas.height = dim;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Photo editing is not available in this browser.');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, dim, dim);
+      }
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
+      for (const quality of [0.86, 0.72, 0.58, 0.45]) {
+        let data = '';
+        try { data = canvas.toDataURL(mime, quality); } catch (e) { continue; }
+        if (!data || !data.startsWith('data:' + mime + ';base64,')) continue;
+        const cleaned = cleanProductPhoto(data);
+        if (!cleaned) continue;
+        if (!best || cleaned.length < best.length) best = cleaned;
+        if (cleaned.length <= PRODUCT_PHOTO_TARGET_LENGTH) return cleaned;
+      }
+    }
+  }
+  if (best && best.length <= PRODUCT_PHOTO_MAX_LENGTH) return best;
+  throw new Error('That photo could not be compressed small enough. Try a simpler or smaller image.');
+}
 
 function productVariants(product) {
   if (!product || !Array.isArray(product.variants)) return [];
@@ -739,6 +856,8 @@ function closeModal() {
   authCtx = null;
   discountCtx = null;
   paymentCtx = null;
+  productPhotoJob += 1;
+  productPhotoBusy = false;
   if (currentView === 'pos') closeCart(true);
 }
 function modalShell(title, body, foot, opts = {}) {
@@ -1150,8 +1269,8 @@ function renderProductGrid() {
     const variants = productVariants(p);
     const price = variants.length ? Math.min(...variants.map((v) => Number(v.price))) : Number(p.price) || 0;
     const sizeNote = variants.length ? variants.map((v) => v.label).join(' / ') : '';
-    return `<button class="product-card" data-action="add-to-cart" data-id="${esc(p.id)}" ${out ? 'disabled' : ''} title="${variants.length ? 'Choose a size for ' + esc(p.name) : 'Add ' + esc(p.name)}">
-      <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}; color:${esc(p.color)}">${esc(p.emoji || '🛍️')}</span>
+    return `<button class="product-card${p.photo ? ' has-photo' : ''}" data-action="add-to-cart" data-id="${esc(p.id)}" ${out ? 'disabled' : ''} title="${variants.length ? 'Choose a size for ' + esc(p.name) : 'Add ' + esc(p.name)}">
+      ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
       <span class="p-name">${esc(p.name)}</span>
       <span class="p-meta">
         <span class="p-price-stack">
@@ -1188,13 +1307,13 @@ function openSizePicker(productId) {
   openModal(modalShell('Choose a size',
     `<div class="modal-body">
       <div class="size-product-head">
-        <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}; color:${esc(p.color)}">${esc(p.emoji || '🛍️')}</span>
+        ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
         <div><strong>${esc(p.name)}</strong><span>${available === null ? 'Made to order' : available + ' available'}</span></div>
       </div>
       <div class="size-picker">${options}</div>
       <p class="field-hint" style="margin-top:12px">Choose a size to add it to the current order.</p>
     </div>
-    <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button></div>`, { subtitle: p.name }),
+    <div class="modal-foot"><button class="btn btn-ghost" data-action="close-modal">Cancel</button></div>`, '', { subtitle: p.name }),
     'modal-sm');
 }
 
@@ -1268,7 +1387,7 @@ function renderCart() {
       const key = cartLineKey(p.id, variant ? variant.id : null);
       const label = cartLineName(item);
       return `<div class="cart-item">
-        <span class="ci-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '🛍️')}</span>
+        ${productThumbHTML('ci-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
         <div class="ci-info">
           <div class="ci-name">${esc(p.name)}${variant ? `<span class="ci-size">${esc(variant.label)}</span>` : ''}</div>
           <div class="ci-sub">${variant ? esc(variant.label) + ' · ' : ''}${money(unitPrice)} each</div>
@@ -1949,10 +2068,15 @@ function renderOrdersBody() {
           const first = order.items[0] || { emoji: '🧾', color: '#6366f1' };
           const firstLabel = order.items.length ? orderItemLabel(order.items[0]) : 'Order';
           const itemText = order.items.length > 1 ? firstLabel + ' +' + (order.items.length - 1) + ' more' : firstLabel;
+          const firstThumb = productThumbHTML('order-emoji', {
+            photo: order.items[0] ? orderItemPhoto(order.items[0]) : '',
+            emoji: first.emoji || '🧾',
+            color: first.color || '#6366f1'
+          });
           return `<tr class="${order.refunded ? 'refunded' : ''}">
             <td>
               <div class="cell-order">
-                <span class="order-emoji" style="background:${hexToRgba(first.color, 0.13)}">${esc(first.emoji)}</span>
+                ${firstThumb}
                 <div><strong>#${esc(order.number)}</strong><span>${esc(itemText)}</span>
                   ${order.note ? `<span class="order-note-preview" title="${esc(order.note)}">${ICONS.note} ${esc(order.note)}</span>` : ''}
                   <span class="row-mobile-meta${order.refunded ? ' is-refunded' : ''}">${esc(formatDate(order.createdAt))} · ${esc(order.staff ? order.staff.name : '—')} · ${esc(paymentLabel(order.payment && order.payment.method))} · ${money(order.total, order.currency)} · ${order.refunded ? 'Refunded' : 'Paid'}</span>
@@ -2174,7 +2298,7 @@ function renderProductsBody() {
             : money(p.price);
           return `<tr>
             <td><div class="product-cell">
-              <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '🛍️')}</span>
+              ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
               <div><strong>${esc(p.name)}</strong><span>${esc(p.sku || '—')}</span>
                 <span class="product-mobile-meta">${esc(categoryName(p.categoryId))} · <b>${priceText}</b> · ${unlimited ? 'Unlimited' : stock + ' left'}${isOut ? ' · Sold out' : isLow ? ' · Low stock' : ''}</span>
               </div>
@@ -2202,6 +2326,7 @@ function renderProductsBody() {
 }
 
 function openProductModal(productId) {
+  if (!isManager()) return;
   const existing = productId ? getProduct(productId) : null;
   const p = existing || {
     name: '', categoryId: state.categories[0] ? state.categories[0].id : '', price: '', stock: 10, sku: '',
@@ -2210,6 +2335,9 @@ function openProductModal(productId) {
   const isUnlimited = p.stock === null || p.stock === undefined;
   const emoji = p.emoji || '🛍️';
   const color = p.color || PRODUCT_COLORS[0];
+  productPhotoDraft = existing && existing.photo ? existing.photo : '';
+  productPhotoBusy = false;
+  productPhotoJob += 1;
   const sizes = productHasSizes(p);
   const sizeVariants = productVariants(p);
   const smallPrice = sizes ? (sizeVariants.find((v) => v.id === 'small' || v.label.toLowerCase() === 'small') || sizeVariants[0]).price : '';
@@ -2222,6 +2350,21 @@ function openProductModal(productId) {
             <div class="field full">
               <label for="productName">Product name</label>
               <input class="input" id="productName" name="name" value="${esc(p.name)}" placeholder="e.g. Caramel Latte" maxlength="60" autofocus required />
+            </div>
+            <div class="field full">
+              <label>Product photo <span class="field-hint" style="font-weight:400">(optional — shown instead of the icon)</span></label>
+              <div class="photo-field" id="productPhotoField">
+                <div class="photo-preview${productPhotoDraft ? ' has-photo' : ''}" id="productPhotoPreview" aria-hidden="true"></div>
+                <div class="photo-controls">
+                  <div class="photo-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="product-photo-pick">${ICONS.camera || ICONS.plus}<span id="productPhotoPickLabel">Upload photo</span></button>
+                    <button type="button" class="btn btn-ghost btn-sm photo-remove" id="productPhotoRemove" data-action="product-photo-remove" hidden>Remove photo</button>
+                  </div>
+                  <p class="field-hint photo-hint" id="productPhotoHint">${productPhotoHintText()}</p>
+                  <p class="form-error" id="productPhotoError" role="alert"></p>
+                  <input type="file" id="productPhotoInput" class="photo-input" accept="image/*" hidden />
+                </div>
+              </div>
             </div>
             <div class="field">
               <label for="productCategory">Category</label>
@@ -2259,7 +2402,7 @@ function openProductModal(productId) {
               </div>
             </div>
             <div class="field">
-              <label>Product icon</label>
+              <label for="productEmoji">Fallback icon <span class="field-hint" style="font-weight:400">(when no photo)</span></label>
               <div class="emoji-field">
                 <span class="emoji-preview" id="productEmojiPreview" style="background:${hexToRgba(color, 0.14)}">${esc(emoji)}</span>
                 <input class="input" id="productEmoji" name="emoji" value="${esc(emoji)}" maxlength="8" placeholder="Emoji" />
@@ -2269,7 +2412,7 @@ function openProductModal(productId) {
               </div>
             </div>
             <div class="field full">
-              <label>Tile color</label>
+              <label>Tile color <span class="field-hint" style="font-weight:400">(icon background)</span></label>
               <input type="hidden" id="productColor" name="color" value="${esc(color)}" />
               <div class="color-row">
                 ${PRODUCT_COLORS.map((c) => `<button type="button" class="color-btn ${c === color ? 'active' : ''}" data-action="pick-color" data-color="${c}" style="background:${c}" aria-label="Select color"></button>`).join('')}
@@ -2285,6 +2428,7 @@ function openProductModal(productId) {
         <button type="submit" class="btn btn-primary">${existing ? 'Save changes' : ICONS.plus + ' Add product'}</button>
       </div>
     </form>`), 'modal-lg');
+  syncProductPhotoPreview();
   const unlimited = $('#productUnlimited');
   if (unlimited) {
     unlimited.addEventListener('change', () => {
@@ -2316,10 +2460,89 @@ function openProductModal(productId) {
   if (emojiInput) emojiInput.addEventListener('input', () => {
     const preview = $('#productEmojiPreview');
     if (preview) preview.textContent = emojiInput.value || '🛍️';
+    syncProductPhotoPreview();
   });
 }
 
+function setProductPhotoError(message) {
+  const el = $('#productPhotoError');
+  if (el) el.textContent = message || '';
+}
+function setProductPhotoHint(message) {
+  const el = $('#productPhotoHint');
+  if (el) el.textContent = message || productPhotoHintText();
+}
+function syncProductPhotoPreview() {
+  const preview = $('#productPhotoPreview');
+  if (!preview) return;
+  const photo = cleanProductPhoto(productPhotoDraft);
+  const emojiInput = $('#productEmoji');
+  const colorInput = $('#productColor');
+  const emoji = (emojiInput && emojiInput.value.trim()) || '🛍️';
+  const color = (colorInput && colorInput.value) || PRODUCT_COLORS[0];
+  preview.classList.toggle('has-photo', !!photo);
+  if (photo) {
+    preview.removeAttribute('style');
+    preview.innerHTML = `<img src="${esc(photo)}" alt="Product photo preview" />`;
+  } else {
+    preview.style.background = hexToRgba(color, 0.14);
+    preview.style.color = color;
+    preview.textContent = emoji;
+  }
+  const remove = $('#productPhotoRemove');
+  if (remove) remove.hidden = !photo;
+  const label = $('#productPhotoPickLabel');
+  if (label) label.textContent = photo ? 'Change photo' : 'Upload photo';
+}
+function clearProductPhotoDraft() {
+  productPhotoJob += 1;
+  productPhotoBusy = false;
+  productPhotoDraft = '';
+  const field = $('#productPhotoField');
+  if (field) field.classList.remove('is-busy');
+  const input = $('#productPhotoInput');
+  if (input) input.value = '';
+  setProductPhotoError('');
+  setProductPhotoHint('');
+  syncProductPhotoPreview();
+}
+async function handleProductPhotoFile(file) {
+  if (!file) return;
+  const job = ++productPhotoJob;
+  const field = $('#productPhotoField');
+  const input = $('#productPhotoInput');
+  setProductPhotoError('');
+  const problem = productPhotoFileError(file);
+  if (problem) {
+    setProductPhotoError(problem);
+    if (input) input.value = '';
+    return;
+  }
+  productPhotoBusy = true;
+  if (field) field.classList.add('is-busy');
+  setProductPhotoHint('Optimizing photo…');
+  try {
+    const photo = await compressProductPhoto(file);
+    if (job !== productPhotoJob) return;
+    productPhotoDraft = photo;
+    productPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    syncProductPhotoPreview();
+    const sizeKb = Math.max(1, Math.round(photo.length / 1024));
+    setProductPhotoHint('Photo ready (~' + sizeKb + ' KB). Save the product to apply it.');
+  } catch (err) {
+    if (job !== productPhotoJob) return;
+    productPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    setProductPhotoHint('');
+    setProductPhotoError(err && err.message ? err.message : 'That photo could not be processed. Try another image.');
+  } finally {
+    if (input && job === productPhotoJob) input.value = '';
+  }
+}
+
 function saveProduct(form) {
+  if (!isManager()) return;
   const id = form.dataset.id;
   const formData = new FormData(form);
   const name = String(formData.get('name') || '').trim();
@@ -2334,6 +2557,10 @@ function saveProduct(form) {
   const unlimited = formData.get('unlimited') === 'on';
   const stock = unlimited ? null : Math.max(0, Math.floor(Number(formData.get('stock')) || 0));
   const error = $('#productFormError');
+  if (productPhotoBusy) { if (error) error.textContent = 'Please wait for the photo to finish processing.'; return; }
+  const rawPhoto = String(productPhotoDraft || '').trim();
+  const photo = rawPhoto ? cleanProductPhoto(rawPhoto) : '';
+  if (rawPhoto && !photo) { if (error) error.textContent = 'That photo is not valid. Remove it and upload it again.'; return; }
   if (!name) { if (error) error.textContent = 'Product name is required.'; return; }
   if (!categoryId || !state.categories.some((c) => c.id === categoryId)) { if (error) error.textContent = 'Choose a valid category.'; return; }
   if (hasSizes) {
@@ -2361,25 +2588,43 @@ function saveProduct(form) {
     emoji,
     color
   };
+  if (photo) product.photo = photo;
   if (hasSizes) {
     product.variants = [
       { id: 'small', label: 'Small', price: round2(smallPrice) },
       { id: 'large', label: 'Large', price: round2(largePrice) }
     ];
   }
+  let saved = false;
   if (existing) {
+    const before = { ...existing };
     Object.assign(existing, product);
     if (!hasSizes) delete existing.variants;
+    if (!photo) delete existing.photo;
+    saved = persistState();
+    if (!saved) {
+      for (const key of Object.keys(existing)) delete existing[key];
+      Object.assign(existing, before);
+    }
   } else {
     state.products.push(product);
+    saved = persistState();
+    if (!saved) state.products = state.products.filter((p) => p.id !== product.id);
   }
-  persistState();
+  if (!saved) {
+    if (error) error.textContent = isQuotaError(storage.lastError)
+      ? 'There is not enough browser storage to save this photo. Remove an older product photo or use a smaller image.'
+      : 'Could not save the product because browser storage is unavailable.';
+    return;
+  }
+  productPhotoDraft = '';
   closeModal();
   renderProductsPage();
   toast(existing ? 'Product updated' : 'Product added', 'success');
 }
 
 function requestDeleteProduct(productId) {
+  if (!isManager()) return;
   const p = getProduct(productId);
   if (!p) return;
   const inCart = session.cart.some((i) => i.productId === p.id);
@@ -2932,7 +3177,7 @@ function renderReportsPage() {
   const productMap = new Map();
   paid.forEach((o) => o.items.forEach((i) => {
     const key = i.productId || i.name;
-    const entry = productMap.get(key) || { name: i.name, emoji: i.emoji, color: i.color, qty: 0, revenue: 0 };
+    const entry = productMap.get(key) || { productId: i.productId || null, name: i.name, emoji: i.emoji, color: i.color, qty: 0, revenue: 0 };
     entry.name = i.name;
     entry.qty += i.qty;
     entry.revenue += i.price * i.qty;
@@ -3031,13 +3276,17 @@ function renderReportsPage() {
       <div class="card chart-card">
         <div class="card-head"><div><h3>Top products</h3><p>Best sellers by units</p></div><span class="count-pill">${topProducts.length}</span></div>
         ${topProducts.length ? `<div class="rank-list">
-          ${topProducts.map((p, i) => `<div class="rank-item">
+          ${topProducts.map((p, i) => {
+            const liveProduct = p.productId ? getProduct(p.productId) : null;
+            const photo = liveProduct && liveProduct.photo ? liveProduct.photo : '';
+            return `<div class="rank-item">
             <span class="rank-num">${i + 1}</span>
             <div class="rank-main">
-              <div class="rank-top"><span class="rank-name">${esc(p.emoji || '')} ${esc(p.name)}</span><span class="rank-meta"><b>${p.qty}</b> sold · ${money(p.revenue)}</span></div>
+              <div class="rank-top"><span class="rank-name">${photo ? `<span class="rank-thumb"><img src="${esc(photo)}" alt="" loading="lazy" /></span>` : `${esc(p.emoji || '')} `}${esc(p.name)}</span><span class="rank-meta"><b>${p.qty}</b> sold · ${money(p.revenue)}</span></div>
               <div class="progress"><i style="width:${Math.round(p.qty / topProducts[0].qty * 100)}%"></i></div>
             </div>
-          </div>`).join('')}
+          </div>`;
+          }).join('')}
         </div>` : '<div class="mini-empty">No products sold in this period yet.<br>Sales will rank here automatically.</div>'}
       </div>
 
@@ -3066,7 +3315,7 @@ function renderReportsPage() {
       </div>
       ${lowStock.length ? `<div class="low-stock-list">
         ${lowStock.map((p) => `<div class="low-stock-row">
-          <span class="p-emoji" style="background:${hexToRgba(p.color, 0.14)}">${esc(p.emoji || '📦')}</span>
+          ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '📦', color: p.color })}
           <span class="ls-name">${esc(p.name)}</span>
           <span class="ls-count ${Number(p.stock) <= 0 ? 'out' : ''}">${Number(p.stock) <= 0 ? 'Sold out' : p.stock + ' left'}</span>
         </div>`).join('')}
@@ -3745,7 +3994,7 @@ function openChecklistManageModal() {
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-primary" data-action="close-modal">Done</button>
-    </div>`, { subtitle: 'Build the opening, handover and closing routine your team follows every day.' }), 'modal-lg');
+    </div>`, '', { subtitle: 'Build the opening, handover and closing routine your team follows every day.' }), 'modal-lg');
   const phaseSelect = $('#newTaskPhase');
   if (phaseSelect) phaseSelect.value = phaseChoice;
 }
@@ -4665,7 +4914,8 @@ function exportAttendanceCSV() {
    EVENT HANDLERS
    ============================================================ */
 const MANAGER_ONLY_ACTIONS = new Set([
-  'product-add', 'product-edit', 'categories-manage', 'category-add', 'category-delete',
+  'product-add', 'product-edit', 'product-delete', 'product-photo-pick', 'product-photo-remove',
+  'categories-manage', 'category-add', 'category-delete',
   'staff-add', 'staff-edit', 'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
   'report-range', 'report-export', 'goto-products', 'clear-products-filter',
   'checklist-manage', 'checklist-edit', 'checklist-delete', 'checklist-move',
@@ -4779,6 +5029,12 @@ function handleDocumentClick(e) {
     case 'product-add': openProductModal(); break;
     case 'product-edit': openProductModal(el.dataset.id); break;
     case 'product-delete': requestDeleteProduct(el.dataset.id); break;
+    case 'product-photo-pick': {
+      const input = $('#productPhotoInput');
+      if (input) input.click();
+      break;
+    }
+    case 'product-photo-remove': clearProductPhotoDraft(); break;
     case 'categories-manage': openCategoriesModal(); break;
     case 'category-add': addCategory(); break;
     case 'category-delete': deleteCategory(el.dataset.id); break;
@@ -4787,6 +5043,7 @@ function handleDocumentClick(e) {
       if (input) input.value = el.dataset.emoji || '🛍️';
       const preview = $('#productEmojiPreview');
       if (preview) preview.textContent = el.dataset.emoji || '🛍️';
+      syncProductPhotoPreview();
       break;
     }
     case 'pick-color': {
@@ -4795,6 +5052,7 @@ function handleDocumentClick(e) {
       $$('.color-btn').forEach((b) => b.classList.toggle('active', b === el));
       const preview = $('#productEmojiPreview');
       if (preview) preview.style.background = hexToRgba(el.dataset.color, 0.14);
+      syncProductPhotoPreview();
       break;
     }
     case 'pick-staff-color': {
@@ -4905,7 +5163,10 @@ function handleDocumentInput(e) {
 
 function handleDocumentChange(e) {
   const target = e.target;
-  if (target.id === 'productCategoryFilter') {
+  if (target.id === 'productPhotoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleProductPhotoFile(file);
+  } else if (target.id === 'productCategoryFilter') {
     productsState.category = target.value;
     renderProductsBody();
   } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {

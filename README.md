@@ -65,12 +65,15 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Attendance history lists every recorded shift newest first; managers can export the full attendance and notes history to CSV.
 - Clearing sales history keeps attendance; restoring a backup or resetting to the demo store replaces it along with everything else.
 
-### Products (manager)
-- Add and edit products, prices, SKUs, icons and tile colors.
+### Products (manager / head manager)
+- Add, edit and delete products, prices, SKUs, icons and tile colors.
+- Upload a **product photo** (JPG, PNG, WebP or GIF) instead of an icon. Photos are cropped square and compressed on this device before they are saved, so the register stays fast and offline. Use **Change photo** to replace it or **Remove photo** to go back to the emoji icon and tile color.
+- Product photos appear at the register, in the size picker, in the current order, in the product catalog, in the orders list and in reports. Past orders keep working even if a product is deleted later.
 - Optionally sell a product in **Small & Large** sizes with a separate price for each. The register shows the lower price as “from”, then asks staff to choose a size.
 - Track stock or mark a product as unlimited / made to order. Size products share one stock count across both sizes.
 - Low-stock and sold-out badges appear at the register and in reports.
 - Manage categories. A category can only be deleted once it has no products.
+- Product photos count toward browser storage. If storage is full, remove an older photo or use a smaller image; MN POS will show an error instead of losing the change.
 
 ### Reports (manager)
 - Net sales, paid orders, average order and items sold.
@@ -118,7 +121,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 Everything is stored locally in the browser's `localStorage` under `novapos.v1`; the current cart uses `sessionStorage`.
 
-- **Back up regularly:** Settings → Data & backup → **Export**. This downloads a JSON file with products, staff, orders, settings, the daily checklist, cup-count history, attendance records and manager notes.
+- **Back up regularly:** Settings → Data & backup → **Export**. This downloads a JSON file with products (including product photos), staff, orders, settings, the daily checklist, cup-count history, attendance records and manager notes.
 - **Clear sales history** deletes orders and resets receipt numbers, but keeps products, staff, settings, the checklist, cup counts, attendance and notes. **Reset to demo store** erases everything, including cup counts, attendance and notes.
 - **Move to another PC:** export on the old machine, copy the JSON file, open MN POS on the new machine and use **Restore backup**.
 - **Clearing browser data, using a different browser, or using a different Windows user will show a different (or empty) store.** Export a backup before clearing anything.
