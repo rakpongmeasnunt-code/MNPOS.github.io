@@ -38,6 +38,9 @@ const EMOJI_CHOICES = ['☕', '🍵', '🧋', '🥤', '🧊', '🥐', '🧁', '�
 const PRODUCT_PHOTO_TARGET_LENGTH = 80000;
 const PRODUCT_PHOTO_MAX_LENGTH = 420000;
 const PRODUCT_PHOTO_MAX_UPLOAD = 15 * 1024 * 1024;
+const RECEIPT_PHOTO_TARGET_LENGTH = 120000;
+const RECEIPT_PHOTO_MAX_LENGTH = 520000;
+const RECEIPT_PHOTO_MAX_UPLOAD = 15 * 1024 * 1024;
 const ATTENDANCE_TONES = [
   { id: 'positive', label: 'Praise' },
   { id: 'issue', label: 'Complaint' },
@@ -138,6 +141,13 @@ let productsState = { search: '', category: 'all' };
 let productPhotoDraft = '';
 let productPhotoBusy = false;
 let productPhotoJob = 0;
+let staffPhotoDraft = '';
+let staffPhotoBusy = false;
+let staffPhotoJob = 0;
+let receiptPhotoDraft = '';
+let receiptPhotoBusy = false;
+let receiptPhotoJob = 0;
+let expenseModalCtx = { date: null };
 let reportRange = 'today';
 let loginBuffer = '';
 let loginBusy = false;
@@ -430,6 +440,7 @@ function seedState() {
     orders,
     daily,
     attendance,
+    expenses: [],
     counters: { nextOrder: 1001 + orders.length }
   };
 }
@@ -566,7 +577,32 @@ function normalizeStaffMember(raw) {
   const shiftEnd = cleanTimeHHMM(raw.shiftEnd);
   if (shiftStart) member.shiftStart = shiftStart; else delete member.shiftStart;
   if (shiftEnd) member.shiftEnd = shiftEnd; else delete member.shiftEnd;
+  const photo = cleanProductPhoto(raw.photo);
+  if (photo) member.photo = photo; else delete member.photo;
   return member;
+}
+function normalizeExpense(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim().slice(0, 60) || uid('exp');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) ? String(raw.date) : todayKey();
+  const note = String(raw.note || '').trim().slice(0, 200);
+  const amount = Number(raw.amount);
+  const receipt = cleanProductPhoto(raw.receipt);
+  if (!note && !Number.isFinite(amount) && !receipt) return null;
+  const by = (raw.by && raw.by.name) ? { id: String(raw.by.id || '').slice(0, 60), name: String(raw.by.name).slice(0, 50) } : null;
+  return {
+    id,
+    date,
+    createdAt: dailyCleanIso(raw.createdAt) || new Date().toISOString(),
+    amount: Number.isFinite(amount) && amount >= 0 ? round2(amount) : null,
+    note,
+    receipt: receipt || '',
+    by
+  };
+}
+function normalizeExpenses(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeExpense).filter(Boolean);
 }
 function normalizeAttendanceNote(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -635,6 +671,7 @@ function normalizeState(raw) {
   data.orders = Array.isArray(raw.orders) ? raw.orders : fallback.orders;
   data.daily = normalizeDaily(raw.daily);
   data.attendance = normalizeAttendance(raw.attendance);
+  data.expenses = normalizeExpenses(raw.expenses);
   const maxNo = data.orders.reduce((max, o) => Math.max(max, Number(o.number) || 0), 0);
   data.counters.nextOrder = Math.max(Number(data.counters.nextOrder) || 1001, maxNo + 1);
   data.settings.taxRate = clamp(Number(data.settings.taxRate) || 0, 0, 100);
@@ -1592,6 +1629,16 @@ function categoryName(id) { return (state.categories.find((c) => c.id === id) ||
 function getStaff(id) { return state.staff.find((s) => s.id === id); }
 function nextOrderNumber() { return Number(state.counters.nextOrder) || 1001; }
 
+function staffAvatarHTML(staff, cls = 'avatar') {
+  const name = (staff && staff.name) || '';
+  const color = (staff && staff.color) || '#6366f1';
+  const photo = staff && cleanProductPhoto(staff.photo);
+  if (photo) {
+    return `<span class="${esc(cls)} has-photo"><img src="${esc(photo)}" alt="" draggable="false" /></span>`;
+  }
+  return `<span class="${esc(cls)}" style="background:${esc(color)}">${esc(initials(name))}</span>`;
+}
+
 function productThumbHTML(baseClass, opts = {}) {
   const photo = cleanProductPhoto(opts.photo);
   const color = opts.color || PRODUCT_COLORS[0];
@@ -1669,6 +1716,44 @@ async function compressProductPhoto(file) {
   }
   if (best && best.length <= PRODUCT_PHOTO_MAX_LENGTH) return best;
   throw new Error('That photo could not be compressed small enough. Try a simpler or smaller image.');
+}
+
+async function compressReceiptPhoto(file) {
+  const img = await decodeProductPhoto(file);
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  if (!width || !height) throw new Error('That image could not be read. Try a different image.');
+  let best = '';
+  for (const maxDim of [1400, 1000, 720]) {
+    const scale = Math.min(1, maxDim / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    for (const mime of ['image/webp', 'image/jpeg']) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Photo editing is not available in this browser.');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      for (const quality of [0.82, 0.7, 0.58, 0.45]) {
+        let data = '';
+        try { data = canvas.toDataURL(mime, quality); } catch (e) { continue; }
+        if (!data || !data.startsWith('data:' + mime + ';base64,')) continue;
+        const cleaned = cleanProductPhoto(data);
+        if (!cleaned) continue;
+        if (!best || cleaned.length < best.length) best = cleaned;
+        if (cleaned.length <= RECEIPT_PHOTO_TARGET_LENGTH) return cleaned;
+      }
+    }
+  }
+  if (best && best.length <= RECEIPT_PHOTO_MAX_LENGTH) return best;
+  throw new Error('That receipt could not be compressed small enough. Try a simpler or smaller image.');
 }
 
 function productVariants(product) {
@@ -1938,7 +2023,7 @@ function renderShell() {
   if (!session.staff) return;
   const staff = session.staff;
   $('#storeLabel').textContent = state.settings.storeName || 'My Store';
-  $('#userChip').innerHTML = `<span class="avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span><span class="user-meta"><strong>${esc(staff.name)}</strong><span>${esc(roleLabel(staff.role))}</span></span>`;
+  $('#userChip').innerHTML = `${staffAvatarHTML(staff)}<span class="user-meta"><strong>${esc(staff.name)}</strong><span>${esc(roleLabel(staff.role))}</span></span>`;
   renderShiftCard();
   $$('#nav .nav-btn').forEach((btn) => {
     const view = btn.dataset.nav;
@@ -1950,7 +2035,7 @@ function renderShiftCard() {
   if (!session.staff) return;
   const staff = session.staff;
   $('#shiftCard').innerHTML = `
-    <span class="shift-avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span>
+    ${staffAvatarHTML(staff, 'shift-avatar')}
     <div class="shift-info">
       <div class="shift-name">${esc(staff.name)}</div>
       <div class="shift-role">${esc(roleLabel(staff.role))} &middot; ${esc(shiftDuration())}</div>
@@ -3540,6 +3625,83 @@ async function handleProductPhotoFile(file) {
   }
 }
 
+function setStaffPhotoError(message) {
+  const el = $('#staffPhotoError');
+  if (el) el.textContent = message || '';
+}
+function setStaffPhotoHint(message) {
+  const el = $('#staffPhotoHint');
+  if (el) el.textContent = message || productPhotoHintText();
+}
+function syncStaffPhotoPreview() {
+  const preview = $('#staffPhotoPreview');
+  if (!preview) return;
+  const photo = cleanProductPhoto(staffPhotoDraft);
+  const nameInput = $('#staffName');
+  const colorInput = $('#staffColor');
+  const name = (nameInput && nameInput.value.trim()) || 'Staff';
+  const color = (colorInput && colorInput.value) || PRODUCT_COLORS[0];
+  preview.classList.toggle('has-photo', !!photo);
+  if (photo) {
+    preview.removeAttribute('style');
+    preview.innerHTML = `<img src="${esc(photo)}" alt="Profile photo preview" />`;
+  } else {
+    preview.style.background = color;
+    preview.style.color = '#fff';
+    preview.textContent = initials(name);
+  }
+  const remove = $('#staffPhotoRemove');
+  if (remove) remove.hidden = !photo;
+  const label = $('#staffPhotoPickLabel');
+  if (label) label.textContent = photo ? 'Change photo' : 'Upload photo';
+}
+function clearStaffPhotoDraft() {
+  staffPhotoJob += 1;
+  staffPhotoBusy = false;
+  staffPhotoDraft = '';
+  const field = $('#staffPhotoField');
+  if (field) field.classList.remove('is-busy');
+  const input = $('#staffPhotoInput');
+  if (input) input.value = '';
+  setStaffPhotoError('');
+  setStaffPhotoHint('');
+  syncStaffPhotoPreview();
+}
+async function handleStaffPhotoFile(file) {
+  if (!file) return;
+  const job = ++staffPhotoJob;
+  const field = $('#staffPhotoField');
+  const input = $('#staffPhotoInput');
+  setStaffPhotoError('');
+  const problem = productPhotoFileError(file);
+  if (problem) {
+    setStaffPhotoError(problem);
+    if (input) input.value = '';
+    return;
+  }
+  staffPhotoBusy = true;
+  if (field) field.classList.add('is-busy');
+  setStaffPhotoHint('Optimizing photo…');
+  try {
+    const photo = await compressProductPhoto(file);
+    if (job !== staffPhotoJob) return;
+    staffPhotoDraft = photo;
+    staffPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    syncStaffPhotoPreview();
+    const sizeKb = Math.max(1, Math.round(photo.length / 1024));
+    setStaffPhotoHint('Photo ready (~' + sizeKb + ' KB). Save to apply it.');
+  } catch (err) {
+    if (job !== staffPhotoJob) return;
+    staffPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    setStaffPhotoHint('');
+    setStaffPhotoError(err && err.message ? err.message : 'That photo could not be processed. Try another image.');
+  } finally {
+    if (input && job === staffPhotoJob) input.value = '';
+  }
+}
+
 function saveProduct(form) {
   if (!isManager()) return;
   const id = form.dataset.id;
@@ -3726,7 +3888,7 @@ function renderStaffPage() {
         const roleClass = s.role === 'head' ? 'badge-role badge-role-head' : s.role === 'manager' ? 'badge-role badge-role-manager' : 'badge-role';
         return `<div class="card staff-card ${inactive ? 'inactive' : ''}">
           <div class="staff-top">
-            <span class="avatar staff-avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+            ${staffAvatarHTML(s, 'avatar staff-avatar')}
             <div class="staff-identity">
               <strong>${esc(s.name)} ${session.staff.id === s.id ? '<span class="cell-muted">(you)</span>' : ''}</strong>
               <span class="badge ${inactive ? 'badge-inactive' : roleClass}">${inactive ? 'Inactive' : esc(roleLabel(s.role))}</span>
@@ -3772,6 +3934,9 @@ function openStaffModal(staffId) {
   const existing = staffId ? getStaff(staffId) : null;
   const s = existing || { name: '', role: 'cashier', pin: '', active: true, color: PRODUCT_COLORS[state.staff.length % PRODUCT_COLORS.length], shiftStart: '', shiftEnd: '' };
   const isSelf = existing && session.staff.id === existing.id;
+  staffPhotoDraft = existing && existing.photo ? existing.photo : '';
+  staffPhotoBusy = false;
+  staffPhotoJob += 1;
   openModal(modalShell(existing ? 'Edit staff member' : 'Add staff member', `
     <form data-form="staff" data-id="${esc(existing ? existing.id : '')}">
       <div class="modal-body">
@@ -3780,6 +3945,21 @@ function openStaffModal(staffId) {
             <div class="field full">
               <label for="staffName">Full name</label>
               <input class="input" id="staffName" name="name" value="${esc(s.name)}" placeholder="e.g. Riley Chen" maxlength="50" autofocus required />
+            </div>
+            <div class="field full">
+              <label>Profile photo <span class="field-hint" style="font-weight:400">(optional — shown instead of initials)</span></label>
+              <div class="photo-field" id="staffPhotoField">
+                <div class="photo-preview staff-photo-preview${staffPhotoDraft ? ' has-photo' : ''}" id="staffPhotoPreview" aria-hidden="true"></div>
+                <div class="photo-controls">
+                  <div class="photo-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="staff-photo-pick">${ICONS.camera || ICONS.plus}<span id="staffPhotoPickLabel">Upload photo</span></button>
+                    <button type="button" class="btn btn-ghost btn-sm photo-remove" id="staffPhotoRemove" data-action="staff-photo-remove" hidden>Remove photo</button>
+                  </div>
+                  <p class="field-hint photo-hint" id="staffPhotoHint">${productPhotoHintText()}</p>
+                  <p class="form-error" id="staffPhotoError" role="alert"></p>
+                  <input type="file" id="staffPhotoInput" class="photo-input" accept="image/*" hidden />
+                </div>
+              </div>
             </div>
             <div class="field">
               <label for="staffRole">Role</label>
@@ -3822,6 +4002,9 @@ function openStaffModal(staffId) {
     </form>`), 'modal-lg');
   const pinInput = $('#staffPin');
   if (pinInput) pinInput.addEventListener('input', () => { pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 4); });
+  const staffNameInput = $('#staffName');
+  if (staffNameInput) staffNameInput.addEventListener('input', syncStaffPhotoPreview);
+  syncStaffPhotoPreview();
 }
 
 function saveStaff(form) {
@@ -3840,6 +4023,10 @@ function saveStaff(form) {
   const shiftStart = cleanTimeHHMM(shiftStartRaw);
   const shiftEnd = cleanTimeHHMM(shiftEndRaw);
   const error = $('#staffFormError');
+  if (staffPhotoBusy) { if (error) error.textContent = 'Please wait for the photo to finish processing.'; return; }
+  const rawPhoto = String(staffPhotoDraft || '').trim();
+  const photo = rawPhoto ? cleanProductPhoto(rawPhoto) : '';
+  if (rawPhoto && !photo) { if (error) error.textContent = 'That photo is not valid. Remove it and upload it again.'; return; }
   if (!name) { if (error) error.textContent = 'Name is required.'; return; }
   if (!/^\d{4}$/.test(pin)) { if (error) error.textContent = 'PIN must be exactly 4 digits.'; return; }
   if ((shiftStartRaw && !shiftStart) || (shiftEndRaw && !shiftEnd)) { if (error) error.textContent = 'Enter shift times as HH:MM.'; return; }
@@ -3862,8 +4049,10 @@ function saveStaff(form) {
     color,
     active
   };
+  if (photo) staff.photo = photo;
   if (shiftStart && shiftEnd) { staff.shiftStart = shiftStart; staff.shiftEnd = shiftEnd; }
   if (existing) {
+    const before = { ...existing };
     Object.assign(existing, staff);
     if (shiftStart && shiftEnd) {
       existing.shiftStart = shiftStart;
@@ -3872,14 +4061,32 @@ function saveStaff(form) {
       delete existing.shiftStart;
       delete existing.shiftEnd;
     }
+    if (!photo) delete existing.photo;
+    const saved = persistState();
+    if (!saved) {
+      for (const key of Object.keys(existing)) delete existing[key];
+      Object.assign(existing, before);
+      if (error) error.textContent = isQuotaError(storage.lastError)
+        ? 'There is not enough browser storage to save this photo. Remove an older product photo or use a smaller image.'
+        : 'Could not save because browser storage is unavailable.';
+      return;
+    }
     if (isSelf) {
       session.staff = { ...existing };
       renderShell();
     }
   } else {
     state.staff.push(staff);
+    const saved = persistState();
+    if (!saved) {
+      state.staff = state.staff.filter((s) => s.id !== staff.id);
+      if (error) error.textContent = isQuotaError(storage.lastError)
+        ? 'There is not enough browser storage to save this photo. Remove an older product photo or use a smaller image.'
+        : 'Could not save because browser storage is unavailable.';
+      return;
+    }
   }
-  persistState();
+  staffPhotoDraft = '';
   closeModal();
   renderStaffPage();
   toast(existing ? 'Staff member updated' : 'Staff member added', 'success');
@@ -4360,9 +4567,8 @@ function renderReportsPage() {
         ${staffRank.length ? `<div class="rank-list">
           ${staffRank.map((s) => {
             const member = s.id ? getStaff(s.id) : null;
-            const color = member ? member.color : '#6366f1';
             return `<div class="rank-item staff-rank">
-              <span class="avatar" style="background:${esc(color)}">${esc(initials(s.name))}</span>
+              ${staffAvatarHTML(member || { name: s.name, color: '#6366f1' }, 'avatar')}
               <div class="rank-main">
                 <div class="rank-top"><span class="rank-name">${esc(s.name)}</span><span class="rank-meta"><b>${money(s.revenue)}</b> · ${s.count} order${s.count === 1 ? '' : 's'}</span></div>
                 <div class="progress"><i style="width:${maxStaff ? Math.max(4, Math.round(s.revenue / maxStaff * 100)) : 0}%"></i></div>
@@ -4385,7 +4591,9 @@ function renderReportsPage() {
           <span class="ls-count ${Number(p.stock) <= 0 ? 'out' : ''}">${Number(p.stock) <= 0 ? 'Sold out' : p.stock + ' left'}</span>
         </div>`).join('')}
       </div>` : '<div class="mini-empty">All tracked products are well stocked. 🎉</div>'}
-    </div>`;
+    </div>
+
+    ${expenseReportsCardHTML(reportRange)}`;
 }
 
 /* ============================================================
@@ -4608,6 +4816,247 @@ function cupHistoryHTML() {
   </div>`;
 }
 
+/* ============================================================
+   EXPENSES
+   ============================================================ */
+function expensesForDay(date) {
+  const d = date || todayKey();
+  return (state.expenses || []).filter((e) => e.date === d).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+function expensesInRange(range) {
+  const start = range === 'all' ? new Date(0) : rangeStart(range);
+  return (state.expenses || []).filter((e) => new Date(e.createdAt) >= start).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+function expenseTotal(list) {
+  return round2((list || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
+}
+function expenseRowHTML(expense) {
+  const amount = Number.isFinite(Number(expense.amount)) ? money(expense.amount) : '—';
+  const receipt = cleanProductPhoto(expense.receipt);
+  const canDelete = isManager();
+  return `<div class="expense-row">
+    ${receipt
+      ? `<button type="button" class="expense-receipt has-photo" data-action="expense-view-receipt" data-id="${esc(expense.id)}" aria-label="View receipt"><img src="${esc(receipt)}" alt="Receipt" loading="lazy" draggable="false" /></button>`
+      : `<span class="expense-receipt">${ICONS.receipt}</span>`}
+    <div class="expense-main">
+      <div class="expense-note">${expense.note ? esc(expense.note) : '<span class="cell-muted">No note</span>'}</div>
+      <div class="expense-meta">${esc(expense.by ? expense.by.name : 'Staff')} · ${esc(formatDateTime(expense.createdAt))}</div>
+    </div>
+    <div class="expense-side">
+      <strong class="expense-amount">${amount}</strong>
+      ${canDelete ? `<button type="button" class="row-btn danger" data-action="expense-delete" data-id="${esc(expense.id)}" title="Delete expense" aria-label="Delete expense">${ICONS.trash}</button>` : ''}
+    </div>
+  </div>`;
+}
+function expenseDailyCardHTML() {
+  const list = expensesForDay(todayKey());
+  const total = expenseTotal(list);
+  const head = isHeadManager();
+  return `<div class="card chart-card">
+    <div class="card-head">
+      <div><h3>Expenses</h3><p>${list.length} recorded today</p></div>
+      ${head ? `<span class="expense-total">Total today ${money(total)}</span>` : ''}
+    </div>
+    <div class="expense-list">
+      ${list.length ? list.map(expenseRowHTML).join('') : `<div class="mini-empty">No expenses recorded today yet.</div>`}
+    </div>
+    <div class="expense-foot">
+      <button type="button" class="btn btn-primary btn-sm" data-action="expense-add">${ICONS.plus} Add expense</button>
+      ${head ? '' : '<span class="field-hint" style="margin:0">The daily total is visible to the head manager only.</span>'}
+    </div>
+  </div>`;
+}
+function expenseReportsCardHTML(range) {
+  const list = expensesInRange(range);
+  const total = expenseTotal(list);
+  const head = isHeadManager();
+  return `<div class="card chart-card">
+    <div class="card-head">
+      <div><h3>Expenses</h3><p>${REPORT_LABELS[range] || 'This period'} · ${list.length} recorded</p></div>
+      <div class="chart-total"><span>Total spend</span>${head ? money(total) : '••••'}</div>
+    </div>
+    ${list.length ? `<div class="expense-list">${list.map(expenseRowHTML).join('')}</div>` : `<div class="mini-empty">No expenses in this period yet.</div>`}
+    ${head ? '' : '<p class="field-hint" style="margin:14px 0 0">Only the head manager can see the total expenditure.</p>'}
+  </div>`;
+}
+function openExpenseModal() {
+  receiptPhotoDraft = '';
+  receiptPhotoBusy = false;
+  receiptPhotoJob += 1;
+  openModal(modalShell('Add expense', `
+    <form data-form="expense">
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="field">
+            <label for="expenseAmount">Amount</label>
+            <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="expenseAmount" name="amount" type="number" min="0" step="0.01" placeholder="0.00" autofocus required /></div>
+          </div>
+          <div class="field">
+            <label for="expenseNote">What did you buy? <span class="field-hint" style="font-weight:400">(note)</span></label>
+            <textarea class="textarea" id="expenseNote" name="note" rows="2" maxlength="200" placeholder="e.g. Ice, milk and cups for the morning shift"></textarea>
+          </div>
+          <div class="field">
+            <label>Receipt photo <span class="field-hint" style="font-weight:400">(optional)</span></label>
+            <div class="photo-field" id="expenseReceiptField">
+              <div class="photo-preview receipt-photo-preview${receiptPhotoDraft ? ' has-photo' : ''}" id="expenseReceiptPreview" aria-hidden="true"></div>
+              <div class="photo-controls">
+                <div class="photo-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="expense-receipt-pick">${ICONS.camera || ICONS.plus}<span id="expenseReceiptPickLabel">Upload receipt</span></button>
+                  <button type="button" class="btn btn-ghost btn-sm photo-remove" id="expenseReceiptRemove" data-action="expense-receipt-remove" hidden>Remove</button>
+                </div>
+                <p class="field-hint photo-hint" id="expenseReceiptHint">JPG, PNG, WebP or GIF up to 15 MB. The receipt is compressed on this device.</p>
+                <p class="form-error" id="expenseReceiptError" role="alert"></p>
+                <input type="file" id="expenseReceiptInput" class="photo-input" accept="image/*" hidden />
+              </div>
+            </div>
+          </div>
+          <p class="form-error" id="expenseFormError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.plus} Add expense</button>
+      </div>
+    </form>`), 'modal-md');
+  syncReceiptPhotoPreview();
+}
+function setReceiptPhotoError(message) {
+  const el = $('#expenseReceiptError');
+  if (el) el.textContent = message || '';
+}
+function setReceiptPhotoHint(message) {
+  const el = $('#expenseReceiptHint');
+  if (el) el.textContent = message || 'JPG, PNG, WebP or GIF up to 15 MB. The receipt is compressed on this device.';
+}
+function syncReceiptPhotoPreview() {
+  const preview = $('#expenseReceiptPreview');
+  if (!preview) return;
+  const photo = cleanProductPhoto(receiptPhotoDraft);
+  preview.classList.toggle('has-photo', !!photo);
+  if (photo) {
+    preview.removeAttribute('style');
+    preview.innerHTML = `<img src="${esc(photo)}" alt="Receipt preview" />`;
+  } else {
+    preview.style.background = 'var(--surface-3)';
+    preview.style.color = 'var(--text-3)';
+    preview.textContent = '🧾';
+  }
+  const remove = $('#expenseReceiptRemove');
+  if (remove) remove.hidden = !photo;
+  const label = $('#expenseReceiptPickLabel');
+  if (label) label.textContent = photo ? 'Change receipt' : 'Upload receipt';
+}
+function clearReceiptPhotoDraft() {
+  receiptPhotoJob += 1;
+  receiptPhotoBusy = false;
+  receiptPhotoDraft = '';
+  const field = $('#expenseReceiptField');
+  if (field) field.classList.remove('is-busy');
+  const input = $('#expenseReceiptInput');
+  if (input) input.value = '';
+  setReceiptPhotoError('');
+  setReceiptPhotoHint('');
+  syncReceiptPhotoPreview();
+}
+async function handleReceiptPhotoFile(file) {
+  if (!file) return;
+  const job = ++receiptPhotoJob;
+  const field = $('#expenseReceiptField');
+  const input = $('#expenseReceiptInput');
+  setReceiptPhotoError('');
+  const problem = productPhotoFileError(file);
+  if (problem) {
+    setReceiptPhotoError(problem);
+    if (input) input.value = '';
+    return;
+  }
+  receiptPhotoBusy = true;
+  if (field) field.classList.add('is-busy');
+  setReceiptPhotoHint('Optimizing receipt…');
+  try {
+    const photo = await compressReceiptPhoto(file);
+    if (job !== receiptPhotoJob) return;
+    receiptPhotoDraft = photo;
+    receiptPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    syncReceiptPhotoPreview();
+    const sizeKb = Math.max(1, Math.round(photo.length / 1024));
+    setReceiptPhotoHint('Receipt ready (~' + sizeKb + ' KB). Save to add it.');
+  } catch (err) {
+    if (job !== receiptPhotoJob) return;
+    receiptPhotoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    setReceiptPhotoHint('');
+    setReceiptPhotoError(err && err.message ? err.message : 'That receipt could not be processed. Try another image.');
+  } finally {
+    if (input && job === receiptPhotoJob) input.value = '';
+  }
+}
+function saveExpense(form) {
+  const amountRaw = String(form.elements['amount'] && form.elements['amount'].value || '').trim();
+  const amount = Number(amountRaw);
+  const note = String((form.elements['note'] && form.elements['note'].value) || '').trim();
+  const error = $('#expenseFormError');
+  if (receiptPhotoBusy) { if (error) error.textContent = 'Please wait for the receipt to finish processing.'; return; }
+  if (!Number.isFinite(amount) || amount <= 0) { if (error) error.textContent = 'Enter the amount spent.'; return; }
+  if (amount > 999999) { if (error) error.textContent = 'That amount looks too large.'; return; }
+  const rawReceipt = String(receiptPhotoDraft || '').trim();
+  const receipt = rawReceipt ? cleanProductPhoto(rawReceipt) : '';
+  if (rawReceipt && !receipt) { if (error) error.textContent = 'That receipt is not valid. Remove it and upload it again.'; return; }
+  const expense = {
+    id: uid('exp'),
+    date: todayKey(),
+    createdAt: new Date().toISOString(),
+    amount: round2(amount),
+    note,
+    receipt,
+    by: session.staff ? { id: session.staff.id, name: session.staff.name } : null
+  };
+  state.expenses.push(expense);
+  const saved = persistState();
+  if (!saved) {
+    state.expenses = state.expenses.filter((e) => e.id !== expense.id);
+    if (error) error.textContent = isQuotaError(storage.lastError)
+      ? 'There is not enough browser storage to save this receipt. Remove an older product photo or use a smaller image.'
+      : 'Could not save because browser storage is unavailable.';
+    return;
+  }
+  receiptPhotoDraft = '';
+  closeModal();
+  if (currentView === 'daily') renderDailyPage();
+  toast('Expense recorded', 'success');
+}
+function openReceiptViewer(expenseId) {
+  const expense = (state.expenses || []).find((e) => e.id === expenseId);
+  if (!expense || !cleanProductPhoto(expense.receipt)) return;
+  openModal(modalShell('Receipt', `
+    <div class="modal-body">
+      <div class="receipt-viewer"><img src="${esc(expense.receipt)}" alt="Receipt" /></div>
+      <div class="receipt-viewer-meta">
+        <strong>${esc(expense.note || 'Expense')}</strong>
+        <span>${money(expense.amount)} · ${esc(expense.by ? expense.by.name : 'Staff')} · ${esc(formatDateTime(expense.createdAt))}</span>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Close</button></div>`), 'modal-md');
+}
+function deleteExpense(expenseId) {
+  if (!isManager()) { toast('Manager access required.', 'error'); return; }
+  const expense = (state.expenses || []).find((e) => e.id === expenseId);
+  if (!expense) return;
+  confirmDialog({
+    title: 'Delete this expense?',
+    message: 'This removes the ' + (expense.note ? '<b>' + esc(expense.note) + '</b> entry' : 'expense entry') + (Number.isFinite(Number(expense.amount)) ? ' for <b>' + money(expense.amount) + '</b>' : '') + '.',
+    confirmText: 'Delete expense',
+    onConfirm: () => {
+      state.expenses = state.expenses.filter((e) => e.id !== expenseId);
+      persistState();
+      if (currentView === 'daily') renderDailyPage();
+      else if (currentView === 'reports') renderReportsPage();
+      toast('Expense deleted', 'info');
+    }
+  });
+}
+
 function renderDailyPage() {
   const page = $('#dailyPage');
   if (!page) return;
@@ -4667,6 +5116,8 @@ function renderDailyPage() {
         ${cupCardHTML(key, cups)}
       </div>
     </div>
+
+    ${expenseDailyCardHTML()}
 
     ${cupHistoryHTML()}
   `;
@@ -5435,7 +5886,7 @@ function myShiftCardHTML() {
   return `<div class="card att-card att-my-card" id="myShiftCard">
     <div class="att-card-head">
       <div class="att-card-title">
-        <span class="avatar att-avatar" style="background:${esc(staff.color || '#6366f1')}">${esc(initials(staff.name))}</span>
+        ${staffAvatarHTML(staff, 'avatar att-avatar')}
         <div>
           <p class="eyebrow">My shift · ${esc(longDate)}</p>
           <h3>${esc(staff.name)} <span class="att-role-pill">${esc(roleLabel(staff.role))}</span></h3>
@@ -5506,7 +5957,7 @@ function cashierTeamCardHTML(date) {
     const status = clockIn ? (clockOut ? 'Clocked out ' + clockOut : 'On shift since ' + clockIn) : 'Not clocked in yet';
     return `<div class="att-team-row">
       <div class="att-row-person">
-        <span class="avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+        ${staffAvatarHTML(s)}
         <div><strong>${esc(s.name)}${s.id === session.staff.id ? ' <span class="cell-muted">(you)</span>' : ''}</strong><small>${esc(formatShiftRange(s))}</small></div>
       </div>
       <div class="att-team-status"><span>${esc(status)}</span><small>${checked.done}/${checked.total} checklist tasks ticked</small></div>
@@ -5550,7 +6001,7 @@ function attendanceReviewCardHTML(date) {
     return `<div class="att-row ${done ? 'reviewed' : ''}" data-staff-id="${esc(s.id)}">
       <div class="att-row-top">
         <div class="att-row-person">
-          <span class="avatar" style="background:${esc(s.color || '#6366f1')}">${esc(initials(s.name))}</span>
+          ${staffAvatarHTML(s)}
           <div><strong>${esc(s.name)}</strong><small>${esc(formatShiftRange(s))}</small></div>
         </div>
         ${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}
@@ -5611,7 +6062,7 @@ function attendanceHistoryCardHTML() {
     return `<div class="att-hist-row">
       <div class="att-hist-date"><strong>${esc(formatDateKey(date))}</strong><span>${date === today ? 'Today' : esc(formatDateKey(date, { weekday: 'long' }))}</span></div>
       <div class="att-hist-person">
-        <span class="avatar att-avatar-sm" style="background:${esc(member.color || '#6366f1')}">${esc(initials(member.name))}</span>
+        ${staffAvatarHTML(member, 'avatar att-avatar-sm')}
         <div><strong>${esc(member.name)}</strong><small>${entry.clockIn ? esc(formatTime(entry.clockIn)) : 'No clock-in'} – ${entry.clockOut ? esc(formatTime(entry.clockOut)) : '—'}${worked !== null ? ' · ' + esc(formatMinutes(worked)) : ''}</small></div>
       </div>
       <div class="att-hist-rating">${attendanceRatingBadge(eff.rating, { suggested: eff.suggested })}</div>
@@ -5750,7 +6201,7 @@ function openAttendanceReviewModal(date, staffId) {
       <div class="modal-body">
         <div class="form-stack">
           <div class="att-review-person">
-            <span class="avatar" style="background:${esc(member.color || '#6366f1')}">${esc(initials(member.name))}</span>
+            ${staffAvatarHTML(member)}
             <div><strong>${esc(member.name)}</strong><span>${esc(roleLabel(member.role))} · ${esc(dateLabel)} · ${shift ? 'Shift ' + esc(shift.start) + '–' + esc(shift.end) : 'No shift hours set'}</span></div>
           </div>
           <div class="field-row">
@@ -5981,7 +6432,9 @@ function exportAttendanceCSV() {
 const MANAGER_ONLY_ACTIONS = new Set([
   'product-add', 'product-edit', 'product-delete', 'product-photo-pick', 'product-photo-remove',
   'categories-manage', 'category-add', 'category-delete',
-  'staff-add', 'staff-edit', 'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
+  'staff-add', 'staff-edit', 'staff-photo-pick', 'staff-photo-remove',
+  'expense-delete',
+  'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
   'report-range', 'report-export', 'goto-products', 'clear-products-filter',
   'checklist-manage', 'checklist-edit', 'checklist-delete', 'checklist-move',
   'cup-manager-edit', 'export-cup-history',
@@ -6115,6 +6568,12 @@ function handleDocumentClick(e) {
       break;
     }
     case 'product-photo-remove': clearProductPhotoDraft(); break;
+    case 'staff-photo-pick': {
+      const input = $('#staffPhotoInput');
+      if (input) input.click();
+      break;
+    }
+    case 'staff-photo-remove': clearStaffPhotoDraft(); break;
     case 'categories-manage': openCategoriesModal(); break;
     case 'category-add': addCategory(); break;
     case 'category-delete': deleteCategory(el.dataset.id); break;
@@ -6139,6 +6598,7 @@ function handleDocumentClick(e) {
       const hidden = $('#staffColor');
       if (hidden) hidden.value = el.dataset.color;
       $$('.color-btn').forEach((b) => b.classList.toggle('active', b === el));
+      syncStaffPhotoPreview();
       break;
     }
     case 'clear-products-filter':
@@ -6148,6 +6608,16 @@ function handleDocumentClick(e) {
 
     case 'staff-add': openStaffModal(); break;
     case 'staff-edit': openStaffModal(el.dataset.id); break;
+
+    case 'expense-add': openExpenseModal(); break;
+    case 'expense-receipt-pick': {
+      const input = $('#expenseReceiptInput');
+      if (input) input.click();
+      break;
+    }
+    case 'expense-receipt-remove': clearReceiptPhotoDraft(); break;
+    case 'expense-view-receipt': openReceiptViewer(el.dataset.id); break;
+    case 'expense-delete': deleteExpense(el.dataset.id); break;
 
     case 'report-range':
       reportRange = el.dataset.range || 'today';
@@ -6202,6 +6672,7 @@ function handleDocumentSubmit(e) {
   else if (type === 'checklist-add') saveChecklistAdd(form);
   else if (type === 'checklist-item') saveChecklistItem(form);
   else if (type === 'attendance-review') saveAttendanceReview(form);
+  else if (type === 'expense') saveExpense(form);
 }
 
 function handleDocumentInput(e) {
@@ -6238,6 +6709,12 @@ function handleDocumentChange(e) {
   if (target.id === 'productPhotoInput') {
     const file = target.files && target.files[0];
     if (file) handleProductPhotoFile(file);
+  } else if (target.id === 'staffPhotoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleStaffPhotoFile(file);
+  } else if (target.id === 'expenseReceiptInput') {
+    const file = target.files && target.files[0];
+    if (file) handleReceiptPhotoFile(file);
   } else if (target.id === 'productCategoryFilter') {
     productsState.category = target.value;
     renderProductsBody();
