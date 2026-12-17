@@ -17,7 +17,6 @@ const CLOUD_SYNC_KEY = 'novapos.sync.v1';
 const CLOUD_POLL_MS = 15000;
 const CLOUD_TIMEOUT_MS = 20000;
 const LOW_STOCK = 5;
-const CUPS_PER_SLEEVE = 50;
 const ATTENDANCE_GRACE = 5;
 const ATTENDANCE_RATINGS = [
   { id: 'on-time', label: 'On time' },
@@ -156,7 +155,7 @@ let discountCtx = null;
 let authCtx = null;
 let pendingReceipt = null;
 let lastDataWarning = false;
-let dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+let dailyState = { editingOpening: false, showAllHistory: false, drafts: { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null } };
 let checklistCtx = { phase: 'opening' };
 let attendanceState = { date: null, showAllHistory: false };
 
@@ -241,14 +240,19 @@ function isoAtOffset(daysAgo, h, m) {
 }
 
 function cupMath(cups) {
-  const opening = Math.max(0, Math.floor(Number(cups && cups.opening) || 0));
-  const sleeves = Math.max(0, Math.floor(Number(cups && cups.sleeves) || 0));
-  const fromSleeves = sleeves * CUPS_PER_SLEEVE;
-  const available = opening + fromSleeves;
-  const closed = Boolean(cups) && cups.closing !== null && cups.closing !== undefined && Number.isFinite(Number(cups.closing));
-  const closing = closed ? Math.max(0, Math.floor(Number(cups.closing) || 0)) : null;
-  const used = closed ? available - closing : null;
-  return { opening, sleeves, fromSleeves, available, closed, closing, used };
+  const openingSmall = Math.max(0, Math.floor(Number(cups && cups.openingSmall) || 0));
+  const openingLarge = Math.max(0, Math.floor(Number(cups && cups.openingLarge) || 0));
+  const opening = openingSmall + openingLarge;
+  const closed = Boolean(cups)
+    && cups.closingSmall !== null && cups.closingSmall !== undefined
+    && cups.closingLarge !== null && cups.closingLarge !== undefined;
+  const closingSmall = closed ? Math.max(0, Math.floor(Number(cups.closingSmall) || 0)) : null;
+  const closingLarge = closed ? Math.max(0, Math.floor(Number(cups.closingLarge) || 0)) : null;
+  const closing = closed ? closingSmall + closingLarge : null;
+  const usedSmall = closed ? openingSmall - closingSmall : null;
+  const usedLarge = closed ? openingLarge - closingLarge : null;
+  const used = closed ? usedSmall + usedLarge : null;
+  return { openingSmall, openingLarge, opening, closed, closingSmall, closingLarge, closing, usedSmall, usedLarge, used };
 }
 
 function addCupLog(cups, text, by, at) {
@@ -379,17 +383,18 @@ function seedState() {
   const daily = { checklist: defaultChecklist(), days: {} };
   const person = (s) => ({ id: s.id, name: s.name });
   const sampleDays = [
-    { offset: 2, opening: 140, sleeves: 1, closing: 72, opener: staffById.stf_sam, closer: staffById.stf_jordan },
-    { offset: 1, opening: 180, sleeves: 2, closing: 96, opener: staffById.stf_sam, closer: staffById.stf_jordan }
+    { offset: 2, openingSmall: 100, openingLarge: 40, closingSmall: 52, closingLarge: 20, opener: staffById.stf_sam, closer: staffById.stf_jordan },
+    { offset: 1, openingSmall: 120, openingLarge: 60, closingSmall: 66, closingLarge: 30, opener: staffById.stf_sam, closer: staffById.stf_jordan }
   ];
   sampleDays.forEach((sample) => {
     const key = dateKey(localDateOffset(sample.offset));
     const openAt = isoAtOffset(sample.offset, 7, 5);
     const closeAt = isoAtOffset(sample.offset, 21, 10);
     const cups = {
-      opening: sample.opening,
-      sleeves: sample.sleeves,
-      closing: sample.closing,
+      openingSmall: sample.openingSmall,
+      openingLarge: sample.openingLarge,
+      closingSmall: sample.closingSmall,
+      closingLarge: sample.closingLarge,
       openingBy: person(sample.opener),
       openingAt: openAt,
       closingBy: person(sample.closer),
@@ -399,8 +404,8 @@ function seedState() {
       log: []
     };
     const sampleMath = cupMath(cups);
-    addCupLog(cups, 'Recorded opening count: ' + sample.opening + ' cups · ' + sample.sleeves + ' new sleeve' + (sample.sleeves === 1 ? '' : 's') + ' (+' + sampleMath.fromSleeves + ' cups)', sample.opener, openAt);
-    addCupLog(cups, 'Recorded closing count: ' + sample.closing + ' cups — ' + sampleMath.used + ' cups used', sample.closer, closeAt);
+    addCupLog(cups, 'Recorded opening count: ' + sample.openingSmall + ' small + ' + sample.openingLarge + ' large = ' + sampleMath.opening + ' cups', sample.opener, openAt);
+    addCupLog(cups, 'Recorded closing count: ' + sample.closingSmall + ' small + ' + sample.closingLarge + ' large — ' + sampleMath.used + ' cups used', sample.closer, closeAt);
     const tasks = {};
     daily.checklist.forEach((task, index) => {
       if (task.phase === 'opening') tasks[task.id] = { at: isoAtOffset(sample.offset, 7, 15 + index), by: person(sample.opener) };
@@ -508,9 +513,12 @@ function normalizeChecklistItem(raw) {
 }
 function normalizeCups(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const opening = parseWholeNumber(raw.opening);
-  if (opening === null) return null;
-  const closing = parseWholeNumber(raw.closing);
+  const openingSmall = parseWholeNumber(raw.openingSmall);
+  const openingLarge = parseWholeNumber(raw.openingLarge);
+  if (openingSmall === null || openingLarge === null) return null;
+  const closingSmall = parseWholeNumber(raw.closingSmall);
+  const closingLarge = parseWholeNumber(raw.closingLarge);
+  const closed = closingSmall !== null && closingLarge !== null;
   const log = Array.isArray(raw.log) ? raw.log.map((entry) => {
     if (!entry || typeof entry !== 'object') return null;
     const text = String(entry.text || '').trim().slice(0, 220);
@@ -518,13 +526,14 @@ function normalizeCups(raw) {
     return { at: dailyCleanIso(entry.at), by: dailyCleanPerson(entry.by), text };
   }).filter(Boolean).slice(-60) : [];
   return {
-    opening,
-    sleeves: parseWholeNumber(raw.sleeves) || 0,
-    closing,
+    openingSmall,
+    openingLarge,
+    closingSmall: closed ? closingSmall : null,
+    closingLarge: closed ? closingLarge : null,
     openingBy: dailyCleanPerson(raw.openingBy),
     openingAt: dailyCleanIso(raw.openingAt),
-    closingBy: closing !== null ? dailyCleanPerson(raw.closingBy) : null,
-    closingAt: closing !== null ? dailyCleanIso(raw.closingAt) : null,
+    closingBy: closed ? dailyCleanPerson(raw.closingBy) : null,
+    closingAt: closed ? dailyCleanIso(raw.closingAt) : null,
     editedBy: dailyCleanPerson(raw.editedBy),
     editedAt: dailyCleanIso(raw.editedAt),
     log
@@ -619,6 +628,21 @@ function normalizeAttendanceNote(raw) {
     at: dailyCleanIso(raw.at)
   };
 }
+function normalizeAttendanceEdit(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const field = raw.field === 'clockOut' ? 'clockOut' : 'clockIn';
+  const from = raw.from ? (cleanTimeHHMM(raw.from) || null) : null;
+  const to = raw.to ? (cleanTimeHHMM(raw.to) || null) : null;
+  if (!from && !to) return null;
+  return {
+    id: String(raw.id || '').trim().slice(0, 60) || uid('attedit'),
+    field,
+    from,
+    to,
+    by: dailyCleanPerson(raw.by),
+    at: dailyCleanIso(raw.at)
+  };
+}
 function normalizeAttendanceEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const rating = ATTENDANCE_RATINGS.some((r) => r.id === raw.rating) ? raw.rating : null;
@@ -627,6 +651,7 @@ function normalizeAttendanceEntry(raw) {
   const checklistConfirmed = raw.checklistConfirmed === true;
   const confirmedBy = dailyCleanPerson(raw.confirmedBy);
   const confirmedAt = dailyCleanIso(raw.confirmedAt);
+  const edits = Array.isArray(raw.edits) ? raw.edits.map(normalizeAttendanceEdit).filter(Boolean).slice(-50) : [];
   return {
     clockIn: dailyCleanIso(raw.clockIn),
     clockOut: dailyCleanIso(raw.clockOut),
@@ -635,7 +660,8 @@ function normalizeAttendanceEntry(raw) {
     checklistConfirmed,
     confirmedBy: attendanceConfirmed || checklistConfirmed ? confirmedBy : null,
     confirmedAt: attendanceConfirmed || checklistConfirmed ? confirmedAt : null,
-    notes
+    notes,
+    edits
   };
 }
 function normalizeAttendance(raw) {
@@ -1843,8 +1869,14 @@ function startOfToday() {
   d.setHours(0, 0, 0, 0);
   return d;
 }
+function startOfYesterday() {
+  const d = startOfToday();
+  d.setDate(d.getDate() - 1);
+  return d;
+}
 function rangeStart(range) {
   const d = startOfToday();
+  if (range === 'yesterday') return startOfYesterday();
   if (range === '7d') d.setDate(d.getDate() - 6);
   else if (range === '30d') d.setDate(d.getDate() - 29);
   return d;
@@ -1993,7 +2025,7 @@ function startSession(staff) {
   session.staff = staff;
   session.shiftStart = Date.now();
   session.discount = null;
-  dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+  dailyState = { editingOpening: false, showAllHistory: false, drafts: { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null } };
   checklistCtx.phase = 'opening';
   attendanceState = { date: todayKey(), showAllHistory: false };
   restoreCartSession(staff);
@@ -2024,7 +2056,7 @@ function doLogout() {
   closeModal();
   closeCart(true);
   session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
-  dailyState = { editingOpening: false, showAllHistory: false, drafts: { opening: null, sleeves: null, closing: null } };
+  dailyState = { editingOpening: false, showAllHistory: false, drafts: { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null } };
   attendanceState = { date: null, showAllHistory: false };
   storage.sessionRemove(CART_KEY);
   loginBuffer = '';
@@ -2073,7 +2105,7 @@ function navigate(view) {
   closeCart(true);
   if (view === 'daily') {
     dailyState.editingOpening = false;
-    dailyState.drafts = { opening: null, sleeves: null, closing: null };
+    dailyState.drafts = { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null };
   }
   if (view === 'attendance') attendanceState.date = todayKey();
   const viewEl = $('#view-' + view);
@@ -3068,10 +3100,19 @@ function printReceipt() {
    ORDERS
    ============================================================ */
 function ordersInRange(range, includeSearch = true) {
-  const start = range === 'all' ? new Date(0) : rangeStart(range);
+  let start = new Date(0);
+  let end = null;
+  if (range === 'yesterday') {
+    start = startOfYesterday();
+    end = startOfToday();
+  } else if (range !== 'all') {
+    start = rangeStart(range);
+  }
   const q = includeSearch ? ordersState.search.trim().toLowerCase() : '';
   return state.orders.filter((order) => {
-    if (new Date(order.createdAt) < start) return false;
+    const d = new Date(order.createdAt);
+    if (d < start) return false;
+    if (end && d >= end) return false;
     if (!q) return true;
     const haystack = [
       String(order.number),
@@ -3087,6 +3128,7 @@ function ordersInRange(range, includeSearch = true) {
 function renderOrdersPage() {
   const page = $('#ordersPage');
   if (!page) return;
+  clampOrdersRange();
   page.innerHTML = `
     <div class="page-toolbar">
       <div><h2>Sales history</h2><p>Every sale, ready to review or reprint.</p></div>
@@ -3112,9 +3154,17 @@ function renderOrdersPage() {
   renderOrdersBody();
 }
 
+function orderRangesForRole() {
+  if (isHeadManager()) return [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All']];
+  if (isManager()) return [['today', 'Today'], ['7d', '7 days']];
+  return [['today', 'Today'], ['yesterday', 'Yesterday']];
+}
 function orderRangeButtons(active) {
-  const ranges = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All']];
-  return ranges.map(([value, label]) => `<button class="${active === value ? 'active' : ''}" data-action="order-range" data-range="${value}">${label}</button>`).join('');
+  return orderRangesForRole().map(([value, label]) => `<button class="${active === value ? 'active' : ''}" data-action="order-range" data-range="${value}">${label}</button>`).join('');
+}
+function clampOrdersRange() {
+  const allowed = orderRangesForRole().map(([v]) => v);
+  if (!allowed.includes(ordersState.range)) ordersState.range = 'today';
 }
 
 function renderOrdersBody() {
@@ -4619,6 +4669,8 @@ function renderReportsPage() {
       </div>` : '<div class="mini-empty">All tracked products are well stocked. 🎉</div>'}
     </div>
 
+    ${cupReportsCardHTML(reportRange)}
+
     ${expenseReportsCardHTML(reportRange)}`;
 }
 
@@ -4632,7 +4684,7 @@ function personName(person, fallback) {
 
 function dailyHistoryDays() {
   return Object.values(state.daily.days)
-    .filter((d) => d && d.cups && d.cups.opening !== null && d.cups.opening !== undefined)
+    .filter((d) => d && d.cups && d.cups.openingSmall !== null && d.cups.openingSmall !== undefined && d.cups.openingLarge !== null && d.cups.openingLarge !== undefined)
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
@@ -4670,7 +4722,7 @@ function phaseCardHTML(phase) {
   const icon = phase.id === 'opening' ? ICONS.sun : phase.id === 'handover' ? ICONS.swap : ICONS.moon;
   let note = '';
   if (phase.id === 'opening') {
-    note = cups ? `Opening count recorded: ${math.opening} cups` : 'Opening cup count not recorded yet';
+    note = cups ? `Opening count recorded: ${math.opening} cups (${math.openingSmall} small · ${math.openingLarge} large)` : 'Opening cup count not recorded yet';
   } else if (phase.id === 'closing') {
     note = !cups
       ? 'Closing unlocks once the opening count is saved'
@@ -4690,25 +4742,22 @@ function phaseCardHTML(phase) {
 }
 
 function cupOpeningFormHTML(cups, editing) {
-  const openingVal = dailyState.drafts.opening !== null ? dailyState.drafts.opening : (cups ? cups.opening : '');
-  const sleevesVal = dailyState.drafts.sleeves !== null ? dailyState.drafts.sleeves : (cups ? cups.sleeves : 0);
+  const smallVal = dailyState.drafts.openingSmall !== null ? dailyState.drafts.openingSmall : (cups ? cups.openingSmall : '');
+  const largeVal = dailyState.drafts.openingLarge !== null ? dailyState.drafts.openingLarge : (cups ? cups.openingLarge : '');
   return `<form data-form="cup-opening" class="cup-form" autocomplete="off">
     <div class="cup-form-head">
       <span class="cup-step">1</span>
       <div><strong>${editing ? 'Edit opening count' : 'Record opening count'}</strong><p>${editing ? 'Correct a mistake before closing. Every change is logged.' : 'Count every cup on hand before the first sale of the day.'}</p></div>
     </div>
-    <div class="field">
-      <label for="cupOpeningCount">Opening cups</label>
-      <div class="input-affix suffix"><span class="affix suffix">cups</span><input class="input" id="cupOpeningCount" name="opening" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(openingVal)}" autofocus /></div>
-    </div>
-    <div class="field">
-      <label for="cupOpeningSleeves">New sleeves opened this morning</label>
-      <div class="sleeve-stepper">
-        <button type="button" data-action="cup-sleeves-step" data-delta="-1" aria-label="One sleeve fewer">${ICONS.minus}</button>
-        <input class="input" id="cupOpeningSleeves" name="sleeves" type="number" inputmode="numeric" min="0" step="1" value="${esc(sleevesVal)}" aria-label="New sleeves opened" />
-        <button type="button" data-action="cup-sleeves-step" data-delta="1" aria-label="One more sleeve">${ICONS.plus}</button>
+    <div class="field-row">
+      <div class="field">
+        <label for="cupOpeningSmall">Small cups</label>
+        <div class="input-affix suffix"><span class="affix suffix">small</span><input class="input" id="cupOpeningSmall" name="openingSmall" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(smallVal)}" autofocus /></div>
       </div>
-      <p class="field-hint">1 sleeve = ${CUPS_PER_SLEEVE} cups. More sleeves can be added during the day.</p>
+      <div class="field">
+        <label for="cupOpeningLarge">Large cups</label>
+        <div class="input-affix suffix"><span class="affix suffix">large</span><input class="input" id="cupOpeningLarge" name="openingLarge" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(largeVal)}" /></div>
+      </div>
     </div>
     <div class="cup-live-preview" id="cupOpeningPreview"></div>
     <p class="form-error" id="cupOpeningError"></p>
@@ -4724,7 +4773,7 @@ function cupCardHTML(key, cups) {
   if (!cups || dailyState.editingOpening) {
     return `<div class="card cup-card" id="cupCard">
       <div class="cup-card-head">
-        <div><h3>Cup count</h3><p>Every sleeve holds ${CUPS_PER_SLEEVE} cups.</p></div>
+        <div><h3>Cup count</h3><p>Count small and large cups separately.</p></div>
         <span class="badge badge-neutral">${cups ? 'Editing' : 'Not opened'}</span>
       </div>
       ${cupOpeningFormHTML(cups, Boolean(cups))}
@@ -4736,14 +4785,15 @@ function cupCardHTML(key, cups) {
   const logs = Array.isArray(cups.log) ? cups.log.slice().reverse() : [];
   return `<div class="card cup-card" id="cupCard">
     <div class="cup-card-head">
-      <div><h3>Cup count</h3><p>Every sleeve holds ${CUPS_PER_SLEEVE} cups.</p></div>
+      <div><h3>Cup count</h3><p>Small and large cups, counted separately.</p></div>
       <span class="badge ${m.closed ? 'badge-ok' : 'badge-low'}">${m.closed ? 'Closed' : 'Open'}</span>
     </div>
     <div class="cup-summary">
-      <div class="cup-row"><span>Opening count</span><b>${m.opening}</b></div>
-      <div class="cup-row"><span>New sleeves <small>${m.sleeves} × ${CUPS_PER_SLEEVE}</small></span><b class="plus">+${m.fromSleeves}</b></div>
-      <div class="cup-row subtotal"><span>Total available</span><b>${m.available}</b></div>
-      <div class="cup-row"><span>Closing count</span><b>${m.closed ? '−' + m.closing : '—'}</b></div>
+      <div class="cup-row"><span>Opening · small</span><b>${m.openingSmall}</b></div>
+      <div class="cup-row"><span>Opening · large</span><b>${m.openingLarge}</b></div>
+      <div class="cup-row subtotal"><span>Total available</span><b>${m.opening}</b></div>
+      <div class="cup-row"><span>Closing · small</span><b>${m.closed ? '−' + m.closingSmall : '—'}</b></div>
+      <div class="cup-row"><span>Closing · large</span><b>${m.closed ? '−' + m.closingLarge : '—'}</b></div>
       <div class="cup-row total"><span>Cups used</span><b>${m.closed ? m.used : '—'}</b></div>
     </div>
     <div class="cup-audit">
@@ -4762,7 +4812,6 @@ function cupCardHTML(key, cups) {
     </details>` : ''}
     ${!m.closed ? `
       <div class="cup-actions">
-        <button type="button" class="btn btn-soft btn-sm" data-action="cup-add-sleeve">${ICONS.plus} Add sleeve (+${CUPS_PER_SLEEVE} cups)</button>
         <button type="button" class="btn btn-ghost btn-sm" data-action="cup-edit-opening">${ICONS.edit} Edit opening</button>
       </div>
       <form data-form="cup-closing" class="cup-closing" autocomplete="off">
@@ -4770,14 +4819,20 @@ function cupCardHTML(key, cups) {
           <span class="cup-step">2</span>
           <div><strong>Record closing count</strong><p>Cups left on hand at the end of the day.</p></div>
         </div>
-        <div class="field">
-          <label for="cupClosingCount">Closing cups</label>
-          <div class="input-affix suffix"><span class="affix suffix">cups</span><input class="input" id="cupClosingCount" name="closing" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 96" value="${esc(dailyState.drafts.closing !== null ? dailyState.drafts.closing : '')}" /></div>
+        <div class="field-row">
+          <div class="field">
+            <label for="cupClosingSmall">Small cups</label>
+            <div class="input-affix suffix"><span class="affix suffix">small</span><input class="input" id="cupClosingSmall" name="closingSmall" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 66" value="${esc(dailyState.drafts.closingSmall !== null ? dailyState.drafts.closingSmall : '')}" /></div>
+          </div>
+          <div class="field">
+            <label for="cupClosingLarge">Large cups</label>
+            <div class="input-affix suffix"><span class="affix suffix">large</span><input class="input" id="cupClosingLarge" name="closingLarge" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 30" value="${esc(dailyState.drafts.closingLarge !== null ? dailyState.drafts.closingLarge : '')}" /></div>
+          </div>
         </div>
         <div class="cup-live-preview" id="cupClosingPreview"></div>
         <p class="form-error" id="cupClosingError"></p>
         <button type="submit" class="btn btn-primary btn-block">${ICONS.check} Save closing count</button>
-        <p class="field-hint">Counts lock once closing is saved. Until then you can still correct the opening count or add a sleeve.</p>
+        <p class="field-hint">Counts lock once closing is saved. Until then you can still correct the opening count.</p>
       </form>` : `
       <div class="cup-locked-note">${ICONS.lock}<span>Closing saved — today's cup counts are locked.${manager ? ' You can correct them as a manager.' : ' Ask a manager if something needs correcting.'}</span></div>
       ${manager ? `<button type="button" class="btn btn-ghost btn-block" data-action="cup-manager-edit" data-date="${esc(key)}">${ICONS.edit} Edit counts (manager)</button>` : ''}`}
@@ -4806,9 +4861,10 @@ function cupHistoryHTML() {
         <span class="ch-status ${m.closed ? 'closed' : 'open'}">${m.closed ? 'Closed' : 'Open'}</span>
         <span class="ch-mobile-meta">${m.closed ? 'Used ' + m.used + ' cups' : 'Closing not recorded'} · Opened by ${esc(opener)}${closer ? ' · Closed by ' + esc(closer) : ''}</span>
       </div>
-      <div class="ch-cell"><span>Opening</span><b>${m.opening}</b></div>
-      <div class="ch-cell"><span>Sleeves</span><b>${m.sleeves}</b><small>+${m.fromSleeves} cups</small></div>
-      <div class="ch-cell"><span>Closing</span><b>${m.closed ? m.closing : '—'}</b></div>
+      <div class="ch-cell"><span>Opening small</span><b>${m.openingSmall}</b></div>
+      <div class="ch-cell"><span>Opening large</span><b>${m.openingLarge}</b></div>
+      <div class="ch-cell"><span>Closing small</span><b>${m.closed ? m.closingSmall : '—'}</b></div>
+      <div class="ch-cell"><span>Closing large</span><b>${m.closed ? m.closingLarge : '—'}</b></div>
       <div class="ch-cell ch-used"><span>Cups used</span><b>${m.closed ? m.used : '—'}</b></div>
       <div class="ch-cell ch-by"><span>Recorded by</span><b>${esc(byText)}</b></div>
       <div class="ch-actions">${manager ? `<button type="button" class="row-btn" data-action="cup-manager-edit" data-date="${esc(d.date)}" title="Edit cup counts" aria-label="Edit cup counts for ${esc(d.date)}">${ICONS.edit}</button>` : ''}</div>
@@ -4827,7 +4883,7 @@ function cupHistoryHTML() {
     </div>
     ${allDays.length ? `<div class="cup-history">
       <div class="cup-history-head">
-        <span>Date</span><span>Opening</span><span>Sleeves</span><span>Closing</span><span>Cups used</span><span>Recorded by</span><span></span>
+        <span>Date</span><span>Opening small</span><span>Opening large</span><span>Closing small</span><span>Closing large</span><span>Cups used</span><span>Recorded by</span><span></span>
       </div>
       ${visible.map(row).join('')}
     </div>
@@ -4902,7 +4958,49 @@ function expenseReportsCardHTML(range) {
       <div class="chart-total"><span>Total spend</span>${head ? money(total) : '••••'}</div>
     </div>
     ${list.length ? `<div class="expense-list">${list.map(expenseRowHTML).join('')}</div>` : `<div class="mini-empty">No expenses in this period yet.</div>`}
-    ${head ? '' : '<p class="field-hint" style="margin:14px 0 0">Only the head manager can see the total expenditure.</p>'}
+
+  </div>`;
+}
+function cupDaysInRange(range) {
+  const startKey = range === 'all' ? '0000-00-00' : dateKey(rangeStart(range));
+  return dailyHistoryDays()
+    .filter((d) => d.date >= startKey)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+function cupReportsCardHTML(range) {
+  const days = cupDaysInRange(range);
+  const closed = days.filter((d) => cupMath(d.cups).closed);
+  const totals = closed.reduce((acc, d) => {
+    const m = cupMath(d.cups);
+    acc.small += m.usedSmall;
+    acc.large += m.usedLarge;
+    acc.used += m.used;
+    acc.opening += m.opening;
+    return acc;
+  }, { small: 0, large: 0, used: 0, opening: 0 });
+  const avg = closed.length ? Math.round(totals.used / closed.length) : 0;
+  return `<div class="card chart-card">
+    <div class="card-head">
+      <div><h3>Cup counts</h3><p>${REPORT_LABELS[range] || 'This period'} · ${days.length} day${days.length === 1 ? '' : 's'} recorded${closed.length !== days.length ? ' · ' + (days.length - closed.length) + ' still open' : ''}</p></div>
+      <div class="chart-total"><span>Total cups used</span>${totals.used}</div>
+    </div>
+    ${days.length ? `<div class="cup-report">
+      <div class="cup-report-head"><span>Date</span><span>Opening</span><span>Closing</span><span>Used</span></div>
+      ${days.map((d) => {
+        const m = cupMath(d.cups);
+        return `<div class="cup-report-row ${m.closed ? '' : 'open'}">
+          <div class="cr-date"><strong>${esc(formatDateKey(d.date))}</strong><span class="ch-status ${m.closed ? 'closed' : 'open'}">${m.closed ? 'Closed' : 'Open'}</span></div>
+          <div class="cr-cell"><span class="cr-label">Opening</span><b>${m.openingSmall} + ${m.openingLarge}</b></div>
+          <div class="cr-cell"><span class="cr-label">Closing</span><b>${m.closed ? m.closingSmall + ' + ' + m.closingLarge : '—'}</b></div>
+          <div class="cr-cell cr-used"><span class="cr-label">Used</span><b>${m.closed ? m.used : '—'}</b>${m.closed ? `<small>${m.usedSmall} small · ${m.usedLarge} large</small>` : ''}</div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="cup-report-foot">
+      <span>Small used <b>${totals.small}</b></span>
+      <span>Large used <b>${totals.large}</b></span>
+      <span>Daily average <b>${avg}</b></span>
+    </div>` : `<div class="mini-empty">No cup counts in this period yet.</div>`}
   </div>`;
 }
 function openExpenseModal() {
@@ -5102,7 +5200,7 @@ function renderDailyPage() {
     statusTone = 'open';
     statusTitle = 'Shop is open';
     const openTime = cups.openingAt ? ' at ' + formatTime(cups.openingAt) : '';
-    statusText = personName(cups.openingBy) + ' recorded the opening count' + openTime + ' — ' + math.available + ' cups available today. Closing count still to do.';
+    statusText = personName(cups.openingBy) + ' recorded the opening count' + openTime + ' — ' + math.opening + ' cups available today (' + math.openingSmall + ' small · ' + math.openingLarge + ' large). Closing count still to do.';
   } else if (cups && math.closed) {
     statusTone = 'closed';
     statusTitle = 'Day closed';
@@ -5151,44 +5249,45 @@ function renderDailyPage() {
 }
 
 function updateCupLivePreview() {
-  const openingEl = $('#cupOpeningCount');
+  const openingSmallEl = $('#cupOpeningSmall');
+  const openingLargeEl = $('#cupOpeningLarge');
   const openingPrev = $('#cupOpeningPreview');
-  if (openingEl && openingPrev) {
-    const opening = parseWholeNumber(openingEl.value);
-    const sleevesEl = $('#cupOpeningSleeves');
-    const sleeves = sleevesEl ? parseWholeNumber(sleevesEl.value) : 0;
+  if (openingSmallEl && openingLargeEl && openingPrev) {
+    const small = parseWholeNumber(openingSmallEl.value);
+    const large = parseWholeNumber(openingLargeEl.value);
     let warn = false;
-    if (opening === null && (sleeves === null || sleeves === 0)) {
-      openingPrev.textContent = 'Enter the opening cup count to see cups available today.';
-    } else if (sleeves === null) {
-      openingPrev.textContent = 'Enter the number of new sleeves as a whole number.';
+    if (small === null && large === null) {
+      openingPrev.textContent = 'Enter the small and large cup counts to see cups available today.';
+    } else if (small === null || large === null) {
+      openingPrev.textContent = 'Enter both cup counts as whole numbers.';
       warn = true;
     } else {
-      const base = opening === null ? 0 : opening;
-      openingPrev.textContent = base + ' opening + ' + sleeves + ' sleeve' + (sleeves === 1 ? '' : 's') + ' × ' + CUPS_PER_SLEEVE + ' = ' + (base + sleeves * CUPS_PER_SLEEVE) + ' cups available today';
+      openingPrev.textContent = small + ' small + ' + large + ' large = ' + (small + large) + ' cups available today';
     }
     openingPrev.classList.toggle('warn', warn);
   }
 
-  const closingEl = $('#cupClosingCount');
+  const closingSmallEl = $('#cupClosingSmall');
+  const closingLargeEl = $('#cupClosingLarge');
   const closingPrev = $('#cupClosingPreview');
-  if (closingEl && closingPrev && state.daily) {
+  if (closingSmallEl && closingLargeEl && closingPrev && state.daily) {
     const day = state.daily.days[todayKey()];
     const cups = day && day.cups;
     if (cups) {
       const m = cupMath(cups);
-      const closing = parseWholeNumber(closingEl.value);
-      let text = 'Available: ' + m.available + ' cups. Enter the closing count to see cups used.';
+      const cS = parseWholeNumber(closingSmallEl.value);
+      const cL = parseWholeNumber(closingLargeEl.value);
+      let text = 'Available: ' + m.opening + ' cups (' + m.openingSmall + ' small · ' + m.openingLarge + ' large). Enter closing counts to see cups used.';
       let warn = false;
-      if (closingEl.value.trim() !== '') {
-        if (closing === null) {
-          text = 'Enter the closing count as a whole number.';
+      if (closingSmallEl.value.trim() !== '' || closingLargeEl.value.trim() !== '') {
+        if (cS === null || cL === null) {
+          text = 'Enter both closing counts as whole numbers.';
           warn = true;
-        } else if (closing > m.available) {
-          text = 'Closing is ' + (closing - m.available) + ' cups more than the ' + m.available + ' cups available today.';
+        } else if (cS > m.openingSmall || cL > m.openingLarge) {
+          text = 'Closing is more than the cups available (' + m.openingSmall + ' small · ' + m.openingLarge + ' large).';
           warn = true;
         } else {
-          text = m.available + ' available − ' + closing + ' closing = ' + (m.available - closing) + ' cups used';
+          text = 'Used ' + (m.openingSmall - cS) + ' small + ' + (m.openingLarge - cL) + ' large = ' + (m.opening - cS - cL) + ' cups used';
         }
       }
       closingPrev.textContent = text;
@@ -5196,29 +5295,33 @@ function updateCupLivePreview() {
     }
   }
 
-  const editOpeningEl = $('#cupEditOpening');
+  const editSmallEl = $('#cupEditOpeningSmall');
+  const editLargeEl = $('#cupEditOpeningLarge');
   const editPrev = $('#cupEditPreview');
-  if (editOpeningEl && editPrev) {
-    const opening = parseWholeNumber(editOpeningEl.value);
-    const sleevesEl = $('#cupEditSleeves');
-    const sleeves = sleevesEl ? parseWholeNumber(sleevesEl.value) : 0;
-    const closingEl2 = $('#cupEditClosing');
-    const closingRaw = closingEl2 ? closingEl2.value.trim() : '';
-    const closing = closingRaw === '' ? null : parseWholeNumber(closingRaw);
+  if (editSmallEl && editLargeEl && editPrev) {
+    const oS = parseWholeNumber(editSmallEl.value);
+    const oL = parseWholeNumber(editLargeEl.value);
+    const cSEl = $('#cupEditClosingSmall');
+    const cLEl = $('#cupEditClosingLarge');
+    const cSRaw = cSEl ? cSEl.value.trim() : '';
+    const cLRaw = cLEl ? cLEl.value.trim() : '';
+    const cS = cSRaw === '' ? null : parseWholeNumber(cSRaw);
+    const cL = cLRaw === '' ? null : parseWholeNumber(cLRaw);
     let text = '';
     let warn = false;
-    if (opening === null || sleeves === null || (closingRaw !== '' && closing === null)) {
-      text = 'Enter whole numbers for opening cups and sleeves.';
+    const closingBlank = cSRaw === '' && cLRaw === '';
+    if (oS === null || oL === null || (!closingBlank && (cS === null || cL === null))) {
+      text = 'Enter whole numbers for the cup counts.';
       warn = true;
     } else {
-      const available = opening + sleeves * CUPS_PER_SLEEVE;
-      if (closing === null) {
+      const available = oS + oL;
+      if (closingBlank) {
         text = available + ' cups available · leaving closing blank keeps the day open.';
-      } else if (closing > available) {
-        text = 'Closing is ' + (closing - available) + ' cups more than the ' + available + ' cups available.';
+      } else if (cS > oS || cL > oL) {
+        text = 'Closing is more than the cups available (' + oS + ' small · ' + oL + ' large).';
         warn = true;
       } else {
-        text = opening + ' opening + ' + (sleeves * CUPS_PER_SLEEVE) + ' from sleeves − ' + closing + ' closing = ' + (available - closing) + ' cups used';
+        text = 'Used ' + (oS - cS) + ' small + ' + (oL - cL) + ' large = ' + (available - cS - cL) + ' cups used';
       }
     }
     editPrev.textContent = text;
@@ -5228,12 +5331,14 @@ function updateCupLivePreview() {
 
 /* ---------- daily operations actions ---------- */
 function snapshotCupDrafts() {
-  const openingEl = $('#cupOpeningCount');
-  if (openingEl) dailyState.drafts.opening = openingEl.value;
-  const sleevesEl = $('#cupOpeningSleeves');
-  if (sleevesEl) dailyState.drafts.sleeves = sleevesEl.value;
-  const closingEl = $('#cupClosingCount');
-  if (closingEl) dailyState.drafts.closing = closingEl.value;
+  const smallEl = $('#cupOpeningSmall');
+  if (smallEl) dailyState.drafts.openingSmall = smallEl.value;
+  const largeEl = $('#cupOpeningLarge');
+  if (largeEl) dailyState.drafts.openingLarge = largeEl.value;
+  const cSmallEl = $('#cupClosingSmall');
+  if (cSmallEl) dailyState.drafts.closingSmall = cSmallEl.value;
+  const cLargeEl = $('#cupClosingLarge');
+  if (cLargeEl) dailyState.drafts.closingLarge = cLargeEl.value;
 }
 
 function toggleDailyTask(taskId) {
@@ -5255,48 +5360,23 @@ function toggleDailyTask(taskId) {
   }
 }
 
-function cupSleevesStep(delta) {
-  const input = $('#cupOpeningSleeves');
-  if (!input) return;
-  const current = parseWholeNumber(input.value);
-  const next = clamp((current === null ? 0 : current) + Number(delta || 0), 0, 500);
-  input.value = String(next);
-  dailyState.drafts.sleeves = String(next);
-  updateCupLivePreview();
-}
-
-function addSleeveToday() {
-  const key = todayKey();
-  const day = state.daily.days[key];
-  const cups = day && day.cups;
-  if (!cups) { toast('Record the opening count first.', 'error'); return; }
-  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is closed. A manager can edit the counts.', 'error'); return; }
-  snapshotCupDrafts();
-  const by = { id: session.staff.id, name: session.staff.name };
-  cups.sleeves = Math.max(0, Math.floor(Number(cups.sleeves) || 0)) + 1;
-  addCupLog(cups, 'Added 1 sleeve (+' + CUPS_PER_SLEEVE + ' cups) — ' + cups.sleeves + ' sleeve' + (cups.sleeves === 1 ? '' : 's') + ' total', by);
-  persistState();
-  renderDailyPage();
-  toast('Sleeve added — ' + CUPS_PER_SLEEVE + ' more cups available', 'success');
-}
-
 function startEditOpening() {
   const key = todayKey();
   const day = state.daily.days[key];
   const cups = day && day.cups;
   if (!cups) return;
-  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is closed. A manager can edit the counts.', 'error'); return; }
+  if (cups.closingSmall !== null && cups.closingSmall !== undefined) { toast('Today is closed. A manager can edit the counts.', 'error'); return; }
   dailyState.editingOpening = true;
-  dailyState.drafts = { opening: null, sleeves: null, closing: null };
+  dailyState.drafts = { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null };
   renderDailyPage();
-  const input = $('#cupOpeningCount');
+  const input = $('#cupOpeningSmall');
   if (input) input.focus();
 }
 
 function cancelEditOpening() {
   dailyState.editingOpening = false;
-  dailyState.drafts.opening = null;
-  dailyState.drafts.sleeves = null;
+  dailyState.drafts.openingSmall = null;
+  dailyState.drafts.openingLarge = null;
   renderDailyPage();
 }
 
@@ -5307,49 +5387,48 @@ function saveCupOpening(form) {
   const editing = Boolean(existing);
   const error = $('#cupOpeningError');
   const fd = new FormData(form);
-  const openingRaw = String(fd.get('opening') ?? '').trim();
-  const sleevesRaw = String(fd.get('sleeves') ?? '').trim();
-  const opening = parseWholeNumber(openingRaw);
-  const sleeves = sleevesRaw === '' ? 0 : parseWholeNumber(sleevesRaw);
-  if (editing && existing.closing !== null && existing.closing !== undefined) {
+  const openingSmallRaw = String(fd.get('openingSmall') ?? '').trim();
+  const openingLargeRaw = String(fd.get('openingLarge') ?? '').trim();
+  const openingSmall = parseWholeNumber(openingSmallRaw);
+  const openingLarge = parseWholeNumber(openingLargeRaw);
+  if (editing && existing.closingSmall !== null && existing.closingSmall !== undefined) {
     if (error) error.textContent = 'Today’s closing count is already saved. Ask a manager to edit the counts.';
     return;
   }
-  if (opening === null) { if (error) error.textContent = 'Enter the opening cup count as a whole number (for example 120).'; return; }
-  if (opening > 100000) { if (error) error.textContent = 'Opening cups cannot be more than 100,000.'; return; }
-  if (sleeves === null) { if (error) error.textContent = 'Enter the number of new sleeves as a whole number (0 or more).'; return; }
-  if (sleeves > 500) { if (error) error.textContent = 'Sleeves cannot be more than 500 in a day.'; return; }
+  if (openingSmall === null) { if (error) error.textContent = 'Enter the number of small cups as a whole number (for example 120).'; return; }
+  if (openingLarge === null) { if (error) error.textContent = 'Enter the number of large cups as a whole number (for example 60).'; return; }
+  if (openingSmall > 100000 || openingLarge > 100000) { if (error) error.textContent = 'Each cup count cannot be more than 100,000.'; return; }
   const now = new Date().toISOString();
   const by = { id: session.staff.id, name: session.staff.name };
   const day = ensureDailyDay(key);
   if (!existing) {
     const cups = {
-      opening, sleeves, closing: null, openingBy: by, openingAt: now,
-      closingBy: null, closingAt: null, editedBy: null, editedAt: null, log: []
+      openingSmall, openingLarge, closingSmall: null, closingLarge: null,
+      openingBy: by, openingAt: now, closingBy: null, closingAt: null, editedBy: null, editedAt: null, log: []
     };
-    addCupLog(cups, 'Recorded opening count: ' + opening + ' cups · ' + sleeves + ' new sleeve' + (sleeves === 1 ? '' : 's') + ' (+' + sleeves * CUPS_PER_SLEEVE + ' cups)', by, now);
+    addCupLog(cups, 'Recorded opening count: ' + openingSmall + ' small + ' + openingLarge + ' large = ' + (openingSmall + openingLarge) + ' cups', by, now);
     day.cups = cups;
   } else {
     const changes = [];
-    if (existing.opening !== opening) changes.push('opening ' + existing.opening + ' → ' + opening + ' cups');
-    if (existing.sleeves !== sleeves) changes.push('sleeves ' + existing.sleeves + ' → ' + sleeves + ' (+' + sleeves * CUPS_PER_SLEEVE + ' cups)');
+    if (existing.openingSmall !== openingSmall) changes.push('small ' + existing.openingSmall + ' → ' + openingSmall + ' cups');
+    if (existing.openingLarge !== openingLarge) changes.push('large ' + existing.openingLarge + ' → ' + openingLarge + ' cups');
     if (!changes.length) {
       dailyState.editingOpening = false;
-      dailyState.drafts.opening = null;
-      dailyState.drafts.sleeves = null;
+      dailyState.drafts.openingSmall = null;
+      dailyState.drafts.openingLarge = null;
       renderDailyPage();
       toast('No changes to save', 'info');
       return;
     }
-    existing.opening = opening;
-    existing.sleeves = sleeves;
+    existing.openingSmall = openingSmall;
+    existing.openingLarge = openingLarge;
     existing.openingBy = by;
     existing.openingAt = now;
     addCupLog(existing, 'Updated ' + changes.join(' · '), by, now);
   }
   dailyState.editingOpening = false;
-  dailyState.drafts.opening = null;
-  dailyState.drafts.sleeves = null;
+  dailyState.drafts.openingSmall = null;
+  dailyState.drafts.openingLarge = null;
   persistState();
   renderDailyPage();
   toast(editing ? 'Opening updated' : 'Opening count saved', 'success');
@@ -5361,26 +5440,31 @@ function saveCupClosing(form) {
   const cups = day && day.cups;
   const error = $('#cupClosingError');
   if (!cups) { toast('Record the opening count first.', 'error'); renderDailyPage(); return; }
-  if (cups.closing !== null && cups.closing !== undefined) { toast('Today is already closed.', 'error'); renderDailyPage(); return; }
+  if (cups.closingSmall !== null && cups.closingSmall !== undefined) { toast('Today is already closed.', 'error'); renderDailyPage(); return; }
   const fd = new FormData(form);
-  const closingRaw = String(fd.get('closing') ?? '').trim();
-  const closing = parseWholeNumber(closingRaw);
-  if (closing === null) { if (error) error.textContent = 'Enter the closing cup count as a whole number (for example 96).'; return; }
-  if (closing > 100000) { if (error) error.textContent = 'Closing cups cannot be more than 100,000.'; return; }
+  const closingSmallRaw = String(fd.get('closingSmall') ?? '').trim();
+  const closingLargeRaw = String(fd.get('closingLarge') ?? '').trim();
+  const closingSmall = parseWholeNumber(closingSmallRaw);
+  const closingLarge = parseWholeNumber(closingLargeRaw);
+  if (closingSmall === null) { if (error) error.textContent = 'Enter the number of small cups left as a whole number (for example 66).'; return; }
+  if (closingLarge === null) { if (error) error.textContent = 'Enter the number of large cups left as a whole number (for example 30).'; return; }
+  if (closingSmall > 100000 || closingLarge > 100000) { if (error) error.textContent = 'Each closing count cannot be more than 100,000.'; return; }
   const m = cupMath(cups);
-  if (closing > m.available) {
-    if (error) error.textContent = 'Closing count cannot be more than the ' + m.available + ' cups available today (' + m.opening + ' opening + ' + m.fromSleeves + ' from sleeves). Double-check the count or add a sleeve.';
+  if (closingSmall > m.openingSmall || closingLarge > m.openingLarge) {
+    if (error) error.textContent = 'Closing count cannot be more than the cups available (' + m.openingSmall + ' small · ' + m.openingLarge + ' large). Double-check the count.';
     return;
   }
   const now = new Date().toISOString();
   const by = { id: session.staff.id, name: session.staff.name };
-  const used = m.available - closing;
-  cups.closing = closing;
+  const used = (m.openingSmall - closingSmall) + (m.openingLarge - closingLarge);
+  cups.closingSmall = closingSmall;
+  cups.closingLarge = closingLarge;
   cups.closingBy = by;
   cups.closingAt = now;
-  addCupLog(cups, 'Recorded closing count: ' + closing + ' cups — ' + used + ' cups used', by, now);
+  addCupLog(cups, 'Recorded closing count: ' + closingSmall + ' small + ' + closingLarge + ' large — ' + used + ' cups used', by, now);
   dailyState.editingOpening = false;
-  dailyState.drafts.closing = null;
+  dailyState.drafts.closingSmall = null;
+  dailyState.drafts.closingLarge = null;
   persistState();
   renderDailyPage();
   toast('Closing count saved — ' + used + ' cups used', 'success');
@@ -5392,7 +5476,8 @@ function openCupEditModal(key) {
   const cups = day && day.cups;
   if (!cups) { toast('There is no cup count to edit for that day.', 'error'); return; }
   const isToday = key === todayKey();
-  const closedVal = cups.closing === null || cups.closing === undefined ? '' : String(cups.closing);
+  const cSVal = cups.closingSmall === null || cups.closingSmall === undefined ? '' : String(cups.closingSmall);
+  const cLVal = cups.closingLarge === null || cups.closingLarge === undefined ? '' : String(cups.closingLarge);
   openModal(modalShell('Edit cup counts', `
     <form data-form="cup-edit" data-date="${esc(key)}" autocomplete="off">
       <div class="modal-body">
@@ -5400,17 +5485,23 @@ function openCupEditModal(key) {
           <p class="field-hint" style="margin:0">${isToday ? 'Today' : esc(formatDateKey(key, { weekday: 'long', month: 'long', day: 'numeric' }))} · Manager corrections are saved in the activity log with your name and the time.</p>
           <div class="field-row">
             <div class="field">
-              <label for="cupEditOpening">Opening cups</label>
-              <input class="input" id="cupEditOpening" name="opening" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.opening)}" autofocus />
+              <label for="cupEditOpeningSmall">Opening · small</label>
+              <input class="input" id="cupEditOpeningSmall" name="openingSmall" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.openingSmall)}" autofocus />
             </div>
             <div class="field">
-              <label for="cupEditSleeves">New sleeves</label>
-              <input class="input" id="cupEditSleeves" name="sleeves" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.sleeves)}" />
+              <label for="cupEditOpeningLarge">Opening · large</label>
+              <input class="input" id="cupEditOpeningLarge" name="openingLarge" type="number" inputmode="numeric" min="0" step="1" value="${esc(cups.openingLarge)}" />
             </div>
           </div>
-          <div class="field">
-            <label for="cupEditClosing">Closing cups <span class="field-hint" style="font-weight:400">(leave blank to keep the day open)</span></label>
-            <input class="input" id="cupEditClosing" name="closing" type="number" inputmode="numeric" min="0" step="1" placeholder="Not recorded" value="${esc(closedVal)}" />
+          <div class="field-row">
+            <div class="field">
+              <label for="cupEditClosingSmall">Closing · small <span class="field-hint" style="font-weight:400">(blank keeps day open)</span></label>
+              <input class="input" id="cupEditClosingSmall" name="closingSmall" type="number" inputmode="numeric" min="0" step="1" placeholder="Not recorded" value="${esc(cSVal)}" />
+            </div>
+            <div class="field">
+              <label for="cupEditClosingLarge">Closing · large <span class="field-hint" style="font-weight:400">(blank keeps day open)</span></label>
+              <input class="input" id="cupEditClosingLarge" name="closingLarge" type="number" inputmode="numeric" min="0" step="1" placeholder="Not recorded" value="${esc(cLVal)}" />
+            </div>
           </div>
           <div class="cup-live-preview" id="cupEditPreview"></div>
           <p class="form-error" id="cupEditError"></p>
@@ -5432,52 +5523,55 @@ function saveCupEdit(form) {
   const error = $('#cupEditError');
   if (!cups) { closeModal(); toast('Cup count not found.', 'error'); return; }
   const fd = new FormData(form);
-  const opening = parseWholeNumber(String(fd.get('opening') ?? '').trim());
-  const sleevesRaw = String(fd.get('sleeves') ?? '').trim();
-  const sleeves = sleevesRaw === '' ? 0 : parseWholeNumber(sleevesRaw);
-  const closingRaw = String(fd.get('closing') ?? '').trim();
-  const closing = closingRaw === '' ? null : parseWholeNumber(closingRaw);
-  if (opening === null) { if (error) error.textContent = 'Enter the opening cup count as a whole number.'; return; }
-  if (opening > 100000) { if (error) error.textContent = 'Opening cups cannot be more than 100,000.'; return; }
-  if (sleeves === null) { if (error) error.textContent = 'Enter the number of sleeves as a whole number (0 or more).'; return; }
-  if (sleeves > 500) { if (error) error.textContent = 'Sleeves cannot be more than 500 in a day.'; return; }
-  if (closingRaw !== '' && closing === null) { if (error) error.textContent = 'Enter the closing cup count as a whole number, or leave it blank.'; return; }
-  if (closing !== null && closing > 100000) { if (error) error.textContent = 'Closing cups cannot be more than 100,000.'; return; }
-  const available = opening + sleeves * CUPS_PER_SLEEVE;
-  if (closing !== null && closing > available) {
-    if (error) error.textContent = 'Closing count cannot be more than the ' + available + ' cups available (' + opening + ' opening + ' + (sleeves * CUPS_PER_SLEEVE) + ' from sleeves).';
+  const openingSmall = parseWholeNumber(String(fd.get('openingSmall') ?? '').trim());
+  const openingLarge = parseWholeNumber(String(fd.get('openingLarge') ?? '').trim());
+  const cSRaw = String(fd.get('closingSmall') ?? '').trim();
+  const cLRaw = String(fd.get('closingLarge') ?? '').trim();
+  const closingSmall = cSRaw === '' ? null : parseWholeNumber(cSRaw);
+  const closingLarge = cLRaw === '' ? null : parseWholeNumber(cLRaw);
+  if (openingSmall === null) { if (error) error.textContent = 'Enter the opening small cup count as a whole number.'; return; }
+  if (openingLarge === null) { if (error) error.textContent = 'Enter the opening large cup count as a whole number.'; return; }
+  if (openingSmall > 100000 || openingLarge > 100000) { if (error) error.textContent = 'Each opening count cannot be more than 100,000.'; return; }
+  if ((cSRaw !== '' && closingSmall === null) || (cLRaw !== '' && closingLarge === null)) { if (error) error.textContent = 'Enter closing cup counts as whole numbers, or leave both blank.'; return; }
+  if ((closingSmall !== null && closingLarge === null) || (closingSmall === null && closingLarge !== null)) { if (error) error.textContent = 'Enter both closing counts together, or leave both blank to keep the day open.'; return; }
+  if (closingSmall !== null && (closingSmall > openingSmall || closingLarge > openingLarge)) {
+    if (error) error.textContent = 'Closing count cannot be more than the cups available (' + openingSmall + ' small · ' + openingLarge + ' large).';
     return;
   }
-  const prevClosing = cups.closing === null || cups.closing === undefined ? null : cups.closing;
+  const wasClosed = cups.closingSmall !== null && cups.closingSmall !== undefined;
   const changes = [];
-  if (cups.opening !== opening) changes.push('opening ' + cups.opening + ' → ' + opening + ' cups');
-  if (cups.sleeves !== sleeves) changes.push('sleeves ' + cups.sleeves + ' → ' + sleeves);
-  if (prevClosing !== closing) {
-    if (closing === null) changes.push('closing ' + prevClosing + ' cleared (day reopened)');
-    else if (prevClosing === null) changes.push('closing recorded as ' + closing + ' cups');
-    else changes.push('closing ' + prevClosing + ' → ' + closing + ' cups');
+  if (cups.openingSmall !== openingSmall) changes.push('small opening ' + cups.openingSmall + ' → ' + openingSmall + ' cups');
+  if (cups.openingLarge !== openingLarge) changes.push('large opening ' + cups.openingLarge + ' → ' + openingLarge + ' cups');
+  const prevC = wasClosed ? cups.closingSmall : null;
+  const prevL = wasClosed ? cups.closingLarge : null;
+  if (prevC !== closingSmall || prevL !== closingLarge) {
+    if (!wasClosed && closingSmall !== null) changes.push('closing recorded (' + closingSmall + ' small · ' + closingLarge + ' large)');
+    else if (wasClosed && closingSmall === null) changes.push('closing cleared (day reopened)');
+    else changes.push('closing ' + prevC + '/' + prevL + ' → ' + closingSmall + '/' + closingLarge);
   }
   if (!changes.length) { closeModal(); toast('No changes to save', 'info'); return; }
   const now = new Date().toISOString();
   const by = { id: session.staff.id, name: session.staff.name };
-  cups.opening = opening;
-  cups.sleeves = sleeves;
-  if (closing === null) {
-    cups.closing = null;
+  cups.openingSmall = openingSmall;
+  cups.openingLarge = openingLarge;
+  if (closingSmall === null) {
+    cups.closingSmall = null;
+    cups.closingLarge = null;
     cups.closingBy = null;
     cups.closingAt = null;
-  } else if (prevClosing === null) {
-    cups.closing = closing;
-    cups.closingBy = by;
-    cups.closingAt = now;
   } else {
-    cups.closing = closing;
+    if (!wasClosed) {
+      cups.closingBy = by;
+      cups.closingAt = now;
+    }
+    cups.closingSmall = closingSmall;
+    cups.closingLarge = closingLarge;
   }
   cups.editedBy = by;
   cups.editedAt = now;
   addCupLog(cups, 'Manager correction: ' + changes.join(' · '), by, now);
   dailyState.editingOpening = false;
-  dailyState.drafts = { opening: null, sleeves: null, closing: null };
+  dailyState.drafts = { openingSmall: null, openingLarge: null, closingSmall: null, closingLarge: null };
   persistState();
   closeModal();
   if (currentView === 'daily') renderDailyPage();
@@ -5650,16 +5744,16 @@ function exportCupHistoryCSV() {
   if (!isManager()) { toast('Manager access required.', 'error'); return; }
   const days = dailyHistoryDays().slice().sort((a, b) => a.date.localeCompare(b.date));
   const rows = [
-    ['Date', 'Opening', 'New Sleeves', 'Cups From Sleeves', 'Total Available', 'Closing', 'Cups Used', 'Status', 'Opened By', 'Opened At', 'Closed By', 'Closed At', 'Last Corrected By', 'Last Corrected At'],
+    ['Date', 'Opening Small', 'Opening Large', 'Total Available', 'Closing Small', 'Closing Large', 'Cups Used', 'Status', 'Opened By', 'Opened At', 'Closed By', 'Closed At', 'Last Corrected By', 'Last Corrected At'],
     ...days.map((d) => {
       const m = cupMath(d.cups);
       return [
         d.date,
+        m.openingSmall,
+        m.openingLarge,
         m.opening,
-        m.sleeves,
-        m.fromSleeves,
-        m.available,
-        m.closed ? m.closing : '',
+        m.closed ? m.closingSmall : '',
+        m.closed ? m.closingLarge : '',
         m.closed ? m.used : '',
         m.closed ? 'Closed' : 'Open',
         personName(d.cups.openingBy, ''),
@@ -5719,11 +5813,13 @@ function ensureAttendanceEntry(date, staffId) {
       checklistConfirmed: false,
       confirmedBy: null,
       confirmedAt: null,
-      notes: []
+      notes: [],
+      edits: []
     };
     state.attendance.days[date][staffId] = entry;
   }
   if (!Array.isArray(entry.notes)) entry.notes = [];
+  if (!Array.isArray(entry.edits)) entry.edits = [];
   return entry;
 }
 
@@ -5731,7 +5827,7 @@ function pruneAttendanceEntry(date, staffId) {
   const day = state.attendance.days[date];
   const entry = day && day[staffId];
   if (!entry) return;
-  if (!entry.clockIn && !entry.clockOut && !entry.rating && !entry.attendanceConfirmed && !entry.checklistConfirmed && !(entry.notes && entry.notes.length)) {
+  if (!entry.clockIn && !entry.clockOut && !entry.rating && !entry.attendanceConfirmed && !entry.checklistConfirmed && !(entry.notes && entry.notes.length) && !(entry.edits && entry.edits.length)) {
     delete day[staffId];
     if (!Object.keys(day).length) delete state.attendance.days[date];
   }
@@ -5852,6 +5948,21 @@ function attendanceNoteHTML(note, opts = {}) {
     </div>
     <p>${esc(note.text)}</p>
   </div>`;
+}
+function attendanceEditHTML(edit) {
+  const field = edit.field === 'clockOut' ? 'Clock out' : 'Clock in';
+  const from = edit.from || '—';
+  const to = edit.to || '—';
+  const by = edit.by && edit.by.name ? edit.by.name : 'Manager';
+  return `<div class="att-edit">
+    <span class="att-edit-icon">${ICONS.clock}</span>
+    <div class="att-edit-body"><strong>${esc(field)} changed by ${esc(by)}</strong><span>${esc(from)} → ${esc(to)}${edit.at ? ' · ' + esc(formatDateTime(edit.at)) : ''}</span></div>
+  </div>`;
+}
+function attendanceEditsHTML(entry) {
+  const edits = Array.isArray(entry && entry.edits) ? entry.edits : [];
+  if (!edits.length) return '';
+  return `<details class="att-note-details att-edit-details"${edits.length <= 2 ? ' open' : ''}><summary>${ICONS.clock} ${edits.length} time edit${edits.length === 1 ? '' : 's'}</summary><div class="att-edits-list">${edits.map(attendanceEditHTML).join('')}</div></details>`;
 }
 
 /* ---------- attendance actions (clock in / out) ---------- */
@@ -6098,7 +6209,7 @@ function attendanceHistoryCardHTML() {
       </div>
       <div class="att-hist-notes">${notes.length
         ? `<details class="att-note-details"><summary>${ICONS.comment} ${notes.length} note${notes.length === 1 ? '' : 's'}</summary><div class="att-notes-list">${notes.map((note) => attendanceNoteHTML(note)).join('')}</div></details>`
-        : '<span class="att-muted">No notes</span>'}</div>
+        : '<span class="att-muted">No notes</span>'}${attendanceEditsHTML(entry)}</div>
       <div class="att-hist-actions"><button type="button" class="row-btn" data-action="attendance-review" data-date="${esc(date)}" data-id="${esc(staffId)}" title="Review attendance" aria-label="Review ${esc(member.name)} on ${esc(date)}">${ICONS.edit}</button></div>
     </div>`;
   }).join('');
@@ -6138,7 +6249,7 @@ function myAttendanceHistoryCardHTML() {
       </div>
       <div class="att-hist-notes">${notes.length
         ? `<details class="att-note-details" open><summary>${ICONS.comment} ${notes.length} note${notes.length === 1 ? '' : 's'}</summary><div class="att-notes-list">${notes.map((note) => attendanceNoteHTML(note)).join('')}</div></details>`
-        : '<span class="att-muted">No notes for this shift</span>'}</div>
+        : '<span class="att-muted">No notes for this shift</span>'}${attendanceEditsHTML(entry)}</div>
     </div>`;
   }).join('');
   return `<div class="card att-history-card" id="myAttendanceHistoryCard">
@@ -6240,6 +6351,7 @@ function openAttendanceReviewModal(date, staffId) {
               <input class="input" id="attReviewClockOut" name="clockOut" type="time" value="${esc(clockOutVal)}" />
             </div>
           </div>
+          ${entry && Array.isArray(entry.edits) && entry.edits.length ? `<div class="field"><label>Time edit history</label>${attendanceEditsHTML(entry)}</div>` : ''}
           <div class="field">
             <label for="attReviewRating">Timeliness rating</label>
             <select class="select" id="attReviewRating" name="rating">
@@ -6403,6 +6515,23 @@ function saveAttendanceReview(form) {
     return;
   }
   const entry = ensureAttendanceEntry(date, staffId);
+  const prevIn = entry.clockIn ? timeInputFromIso(entry.clockIn) : null;
+  const prevOut = entry.clockOut ? timeInputFromIso(entry.clockOut) : null;
+  const newIn = inClean || null;
+  const newOut = outClean || null;
+  const inChanged = prevIn !== null && newIn !== prevIn;
+  const outChanged = prevOut !== null && newOut !== prevOut;
+  if (inChanged || outChanged) {
+    const editor = { id: session.staff.id, name: session.staff.name };
+    const nowIso = new Date().toISOString();
+    if (inChanged) {
+      entry.edits.push({ id: uid('attedit'), field: 'clockIn', from: prevIn, to: newIn, by: editor, at: nowIso });
+    }
+    if (outChanged) {
+      entry.edits.push({ id: uid('attedit'), field: 'clockOut', from: prevOut, to: newOut, by: editor, at: nowIso });
+    }
+    if (entry.edits.length > 50) entry.edits = entry.edits.slice(-50);
+  }
   entry.clockIn = clockIn;
   entry.clockOut = clockOut;
   entry.rating = rating;
@@ -6544,6 +6673,7 @@ function handleDocumentClick(e) {
 
     case 'order-range':
       ordersState.range = el.dataset.range || 'today';
+      clampOrdersRange();
       renderOrdersPage();
       break;
     case 'clear-orders-search':
@@ -6555,8 +6685,6 @@ function handleDocumentClick(e) {
     case 'export-orders': exportOrdersCSV(ordersInRange(ordersState.range), ordersState.range); break;
 
     case 'toggle-task': toggleDailyTask(el.dataset.id); break;
-    case 'cup-sleeves-step': cupSleevesStep(el.dataset.delta); break;
-    case 'cup-add-sleeve': addSleeveToday(); break;
     case 'cup-edit-opening': startEditOpening(); break;
     case 'cup-cancel-edit-opening': cancelEditOpening(); break;
     case 'cup-manager-edit': openCupEditModal(el.dataset.date); break;
@@ -6711,16 +6839,15 @@ function handleDocumentInput(e) {
     renderProductsBody();
   } else if (target.id === 'discountValue') {
     updateDiscountPreview();
-  } else if (target.id === 'cupOpeningCount') {
-    dailyState.drafts.opening = target.value;
+  } else if (target.id === 'cupOpeningSmall' || target.id === 'cupOpeningLarge') {
+    if (target.id === 'cupOpeningSmall') dailyState.drafts.openingSmall = target.value;
+    else dailyState.drafts.openingLarge = target.value;
     updateCupLivePreview();
-  } else if (target.id === 'cupOpeningSleeves') {
-    dailyState.drafts.sleeves = target.value;
+  } else if (target.id === 'cupClosingSmall' || target.id === 'cupClosingLarge') {
+    if (target.id === 'cupClosingSmall') dailyState.drafts.closingSmall = target.value;
+    else dailyState.drafts.closingLarge = target.value;
     updateCupLivePreview();
-  } else if (target.id === 'cupClosingCount') {
-    dailyState.drafts.closing = target.value;
-    updateCupLivePreview();
-  } else if (target.id === 'cupEditOpening' || target.id === 'cupEditSleeves' || target.id === 'cupEditClosing') {
+  } else if (target.id === 'cupEditOpeningSmall' || target.id === 'cupEditOpeningLarge' || target.id === 'cupEditClosingSmall' || target.id === 'cupEditClosingLarge') {
     updateCupLivePreview();
   } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
     updateAttendanceSuggestionFromDom();
