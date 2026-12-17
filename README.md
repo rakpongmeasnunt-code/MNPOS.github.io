@@ -39,16 +39,16 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 ### Orders
 - Search by order number, staff member, payment method, note or product.
-- Filter by Today, 7 days, 30 days or All.
+- Filter by date range: cashiers see **Today** and **Yesterday**, managers see **Today** and **7 days**, and the head manager sees **Today, Yesterday, 7 days, 30 days and All**.
 - View and reprint any receipt, including its order note.
 - Refund an order (stock is restored automatically). Cashiers need a manager PIN for refunds.
 - Export the filtered list to CSV for spreadsheets, with payment method and note columns.
 
 ### Daily operations (everyone on shift)
-- **Cup counts:** at opening, record the number of cups on hand and any new sleeves opened that morning (**1 sleeve = 50 cups**). Add sleeves during the day whenever a new pack is opened.
-- At closing, record the remaining cups. MN POS calculates **Cups Used = (Opening + New Sleeves × 50) − Closing**, shows who opened and closed the shop and when, and locks the day's counts once closing is saved.
-- Before closing, staff can correct a mistyped opening count or add a sleeve; every change is time-stamped in the day's activity log. After closing, only a manager can edit the counts, and each correction is recorded.
-- **Cup count history** lists every recorded day with opening, sleeves, closing, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
+- **Cup counts:** at opening, record how many **small** and **large** cups are on hand.
+- At closing, record the remaining small and large cups. MN POS calculates **Cups Used = (Opening small + Opening large) − (Closing small + Closing large)**, shows who opened and closed the shop and when, and locks the day's counts once closing is saved.
+- Before closing, staff can correct a mistyped opening count; every change is time-stamped in the day's activity log. After closing, only a manager can edit the counts, and each correction is recorded.
+- **Cup count history** lists every recorded day with opening and closing small/large counts, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
 - **Daily checklist:** tasks are grouped into **Opening**, **Shift Handover** and **Closing**. Staff tick tasks off as they finish them, and every tick shows who did it and when. Ticks reset automatically each morning.
 - Staff cannot add, edit, reorder or delete checklist tasks — only managers can.
 - **Expenses:** anyone on shift can record what they bought (ice, milk, restock, etc.) with the **amount**, a **note**, and an optional **receipt photo** (JPG, PNG, WebP or GIF). Entries are time-stamped with who recorded them, and managers can delete mistakes. Only the **head manager** can see the daily and period **total** spend; everyone else sees the entries without the running total.
@@ -62,6 +62,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
   - set or override the timeliness rating;
   - add **praise** or **complaint** notes explaining what the cashier did right or wrong.
 - Each review stores who confirmed it and when. Notes can be deleted by a manager before or after saving.
+- **Time edits are audited:** when a manager or head manager changes a cashier's clock-in or clock-out time, the edit is recorded with the old → new time, who changed it and when. The head manager (and the cashier) can see this edit history in the review modal and the attendance history, so any time adjustments stay transparent.
 - Cashiers see their own ratings, confirmations, shift history and every note written about them on the Attendance page — notes are never shown to other cashiers.
 - Attendance history lists every recorded shift newest first; managers can export the full attendance and notes history to CSV.
 - Clearing sales history keeps attendance; restoring a backup or resetting to the demo store replaces it along with everything else.
@@ -83,6 +84,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Top products and team leaderboard.
 - Low-stock list with a shortcut to the product catalog.
 - **Expenses** for the selected period, with the total spend. The total figure is shown only to the **head manager**; other managers see the entries with the total masked.
+- **Cup counts** for the selected period: each day's opening/closing small and large counts, cups used per day, plus total cups used, small/large totals and the daily average.
 - Export the selected period to CSV.
 
 ### Staff (manager)
@@ -112,7 +114,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 | Point of Sale | Yes | Yes | Yes |
 | Orders, receipts, CSV export | Yes | Yes | Yes |
 | Daily checklist — tick tasks | Yes | Yes | Yes |
-| Cup counts — opening, sleeves, closing | Yes | Yes | Yes |
+| Cup counts - opening &amp; closing (small + large) | Yes | Yes | Yes |
 | Attendance — clock in / out, own history and notes | Yes | Yes | Yes |
 | Review cashier attendance, confirm hours & checklist, rate, add notes | — | Yes | Yes |
 | Manage checklist tasks, edit locked cup counts, export cup history & attendance | — | Yes | Yes |
