@@ -4621,7 +4621,7 @@ async function performClearSales() {
     if (pendingCount() > 0) { toast('Wait for pending changes to sync before clearing sales.', 'error'); return; }
     const next = jsonClone(state);
     next.orders = [];
-    next.counters.nextOrder = 1001;
+    next.counters.nextOrder = 1;
     try {
       const res = await cloudRpc('replace_store_state', { p_op_id: newOpId(), p_since_version: syncVersion, p_new_state: next });
       if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
