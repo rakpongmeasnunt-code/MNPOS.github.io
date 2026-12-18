@@ -1715,7 +1715,7 @@ function canAccess(view) { return isManager() || !MANAGER_VIEWS.includes(view) |
 function getProduct(id) { return state.products.find((p) => p.id === id); }
 function categoryName(id) { return (state.categories.find((c) => c.id === id) || {}).name || 'Uncategorized'; }
 function getStaff(id) { return state.staff.find((s) => s.id === id); }
-function nextOrderNumber() { return Number(state.counters.nextOrder) || 1001; }
+function nextOrderNumber() { return Number(state.counters.nextOrder) || 1; }
 
 function setShopLogoError(message) {
   const el = $('#shopLogoError');
