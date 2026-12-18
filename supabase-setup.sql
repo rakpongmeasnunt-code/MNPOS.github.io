@@ -719,7 +719,11 @@ begin
           v_price := coalesce((v_variant->>'price')::numeric, 0);
         end if;
       else
-        v_variant_label := null;
+        v_variant_label := case
+          when v_product->>'cupType' = 'small' then 'Small'
+          when v_product->>'cupType' = 'large' then 'Large'
+          when v_product->>'cupType' = 'hot' then 'Hot'
+          else null end;
         v_price := coalesce((v_product->>'price')::numeric, 0);
       end if;
     end if;
@@ -740,6 +744,10 @@ begin
       'name', v_name,
       'variantId', v_variant_id,
       'variantLabel', v_variant_label,
+      'cupType', case
+        when v_product is not null and v_product->>'cupType' in ('small', 'large', 'hot') then v_product->>'cupType'
+        when v_item->>'cupType' in ('small', 'large', 'hot') then v_item->>'cupType'
+        else null end,
       'emoji', v_emoji,
       'price', v_price,
       'qty', v_qty,

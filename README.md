@@ -13,6 +13,8 @@ You can also open `index.html` directly.
 
 Your store data is saved in the browser on this computer. Use the same browser and the same Windows user each day. For the best experience, add the app to your taskbar or desktop shortcut after opening it.
 
+**On iPhone and iPad:** open the site in Safari and use **Share → Add to Home Screen** to get a full-screen app icon. The layout adapts to the iPhone and iPad screens with finger-sized buttons, safe-area spacing for the notch and home bar, and a bottom tab bar on phones. The **☰ menu** at the top-left opens a desktop-style side menu with every page, your account and sign out.
+
 ## Demo sign-in
 
 | Role | PIN |
@@ -35,6 +37,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Add an **order note** for special requests, pickup details or anything the kitchen or cashier should see. Notes print on the receipt and appear in sales history.
 - Take **cash**, **card** or **ABA** payment. Cash shows quick-tender buttons, a keypad and exact change; card and ABA are confirmed once the payment is approved.
 - Print or reprint a receipt after checkout.
+- Every time today's sales pass a new $50 milestone, a motivational popup celebrates the target and encourages the team to keep going.
 - The current order, including its note, survives a page refresh. Signing out clears it.
 
 ### Orders
@@ -51,10 +54,11 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - **Cup count history** lists every recorded day with opening and closing small/large counts, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
 - **Daily checklist:** tasks are grouped into **Opening**, **Shift Handover** and **Closing**. Staff tick tasks off as they finish them, and every tick shows who did it and when. Ticks reset automatically each morning.
 - Staff cannot add, edit, reorder or delete checklist tasks — only managers can.
-- **Expenses:** anyone on shift can record what they bought (ice, milk, restock, etc.) with the **amount**, a **note**, and an optional **receipt photo** (JPG, PNG, WebP or GIF). Entries are time-stamped with who recorded them, and managers can delete mistakes. Only the **head manager** can see the daily and period **total** spend; everyone else sees the entries without the running total.
+- **Expenses:** anyone on shift can record what they bought (ice, milk, restock, etc.) with the **amount**, a **note**, whether it was paid by **Cash or ABA**, and an optional **receipt photo** (JPG, PNG, WebP or GIF). Entries are time-stamped with who recorded them, and managers can delete mistakes. Only the **head manager** can see the daily and period **total** spend (with a Cash / ABA breakdown); everyone else sees the entries without the running totals.
 
 ### Attendance (everyone signs in; head manager / manager reviews)
 - Every staff member gets a **My shift** card. Clock in at the start of a shift and clock out at the end; MN POS records the exact times, hours worked and today's checklist progress.
+- If you clock in late (past your shift start plus the grace period) MN POS shows a friendly warning that encourages you to arrive a few minutes early next time. Clocking out early also shows a warning so you can let a manager know first.
 - Cashiers have optional scheduled shift hours (**Staff → Edit → Shift start / end**). MN POS uses them to suggest a rating: **On time**, **Late**, **Left early**, **Late & left early** or **Absent**, with a 5-minute grace period.
 - Head managers and managers open **Attendance** to pick any date, review each cashier's clock-in/out and checklist completion, adjust the times if needed, and:
   - confirm whether the cashier attended their work hours;
@@ -72,6 +76,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Upload a **product photo** (JPG, PNG, WebP or GIF) instead of an icon. Photos are cropped square and compressed on this device before they are saved, so the register stays fast and offline. Use **Change photo** to replace it or **Remove photo** to go back to the emoji icon and tile color.
 - Product photos appear at the register, in the size picker, in the current order, in the product catalog, in the orders list and in reports. Past orders keep working even if a product is deleted later.
 - Optionally sell a product in **Small & Large** sizes with a separate price for each. The register shows the lower price as “from”, then asks staff to choose a size.
+- Or set the product's **cup type**: **Only small**, **Only large** or **Hot cup**, each with its own price. These products are added in one tap (no size picker), and every sale is counted in the head manager's **Cup type sales** report.
 - Track stock or mark a product as unlimited / made to order. Size products share one stock count across both sizes.
 - Low-stock and sold-out badges appear at the register and in reports.
 - Manage categories. A category can only be deleted once it has no products.
@@ -79,12 +84,13 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 ### Reports (manager)
 - Net sales, paid orders, average order and items sold.
-- Revenue chart for today, the last 7 days or the last 30 days.
+- Revenue chart for today, yesterday, the last 7 days or the last 30 days. Managers can view today, yesterday and 7 days; the head manager can also view 30 days.
 - Cash, card and ABA payment mix.
 - Top products and team leaderboard.
 - Low-stock list with a shortcut to the product catalog.
-- **Expenses** for the selected period, with the total spend. The total figure is shown only to the **head manager**; other managers see the entries with the total masked.
+- **Expenses** for the selected period, with the total spend. The total figure is shown only to the **head manager**; other managers see the entries with the total masked. Salary expenses are private to the head manager.
 - **Cup counts** for the selected period: each day's opening/closing small, large and hot counts, cups used per day, plus total cups used, small/large/hot totals and the daily average.
+- **Cup type sales** (visible only to the head manager): how many small, large and hot cups were sold in the selected period. Only-small / only-large / hot-cup products count as their cup, and Small &amp; Large products count by the size sold (Small → small cup, Large → large cup).
 - **Head manager salary** (visible only to the head manager): enter the daily salary, pay per day off, days off, OT pay per day, OT days, attendance bonus per day and attendance days. Amounts accept up to 5 decimals (e.g. `5.11111`). MN POS calculates **salary = daily salary × 26 working days**, **day-off pay = pay per day off × days off**, **overtime pay = OT pay per day × OT days**, **attendance bonus = bonus per day × attendance days**, and the **total pay**. Days off can be negative to deduct from the salary (e.g. −4 = −4 × pay per day off). Saving also records the total pay as this month's salary expense (one entry per month, updated on each save), so monthly spending in Expenses includes salary. The values are saved and sync with the shared store.
 - Export the selected period to CSV.
 
@@ -102,10 +108,12 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 
 ### Settings (manager)
 - Store name, address, phone, currency symbol and tax rate.
+- **Shop profile photo** (head manager only): upload a logo that replaces the letter on receipts. Use **Change logo** to replace it or **Remove logo** to go back to the letter.
+- **POS app logo** (head manager only): upload your own logo to replace the MN mark in the sidebar, sign-in screen, side menu and the browser/app icon (including Add to Home Screen).
 - **Dual currency (USD + Riel):** enter the **Riel exchange rate** (1 $ = ? ៛) and every dollar amount automatically shows its Riel equivalent alongside — in the register, cart, totals, receipts and reports. Leave the rate blank for a single currency.
 - Receipt footer and demo PIN hints.
 - Light or dark theme.
-- Export a full JSON backup, restore a backup, clear sales history, or reset this phone.
+- Export a full JSON backup, restore a backup, or reset this phone. Clearing sales history, attendance history or cup-count history is reserved for the head manager.
 - Connect or disconnect this phone from the shared store, and see its sync status.
 
 ## Roles at a glance
@@ -124,6 +132,7 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 | Reports | — | Yes | Yes |
 | Staff | — | Yes | Yes |
 | Settings, backups, reset | - | Yes | Yes |
+| Clear sales, attendance or cup-count history | - | - | Yes |
 | Head manager salary calculator | - | - | Yes |
 
 ## Data and backups
@@ -133,6 +142,7 @@ The store is saved in the browser's `localStorage` under `novapos.v1`; the curre
 - **Back up regularly:** Settings → Data & backup → **Export**. This downloads a JSON file with products (including product photos), staff, orders, settings, the daily checklist, cup-count history, attendance records and manager notes.
 - **Clear sales history** deletes orders and resets receipt numbers, but keeps products, staff, settings, the checklist, cup counts, attendance and notes. On a connected phone it updates the shared store, so it needs an internet connection.
 - **Restore a backup** replaces everything with the JSON file. On a connected phone it also updates the shared store (internet required). **Reset this phone** wipes this phone's local copy — on a connected phone it then re-downloads the latest data from the shared store.
+- The **head manager** can also **clear attendance history** (including its manager notes) or **clear cup count history** from Settings → Data & backup, without touching sales, products or staff.
 - **Move to another PC:** export on the old machine, copy the JSON file, open MN POS on the new machine and use **Restore backup**.
 - The app works offline, but the browser must allow local storage. If storage is blocked, a warning appears and changes will not survive a refresh.
 - Card and ABA payments are recorded for reporting; MN POS does not process real card or ABA transactions. Use your existing card terminal and ABA app alongside it, then confirm the payment in MN POS once it is received.
@@ -143,6 +153,7 @@ MN POS can keep every phone on the same data using a free Supabase project as th
 
 ### One-time setup (manager)
 
+0. Put your Supabase project URL and publishable key in `config.js` (see the placeholders there). Without them the app simply runs on one phone.
 1. Create a free project at [supabase.com](https://supabase.com), open **SQL Editor**, and run the whole contents of `supabase-setup.sql`.
 2. In **Authentication → Users**, add one shared store user (for example `store@yourcafe.com`). Enable **Auto Confirm** so no email verification is needed.
 3. In **Authentication → Providers → Email**, turn **off** "Allow new users to sign up" so only the account you created can sign in.
@@ -184,6 +195,7 @@ For a smoother setup, set your receipt printer as the default printer and enable
 | `index.html` | App layout and markup |
 | `styles.css` | Themes, responsive layout and print styles |
 | `app.js` | Application logic, local data and cloud sync |
+| `config.js` | Supabase project URL and publishable key (edit per store) |
 | `supabase-setup.sql` | Database schema and functions to run once in Supabase |
 | `Open POS.bat` | Launch in the default browser |
 | `Open POS (App Mode).bat` | Launch in a dedicated Edge app window |
