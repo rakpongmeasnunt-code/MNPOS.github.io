@@ -152,6 +152,9 @@ let receiptPhotoJob = 0;
 let shopLogoDraft = '';
 let shopLogoBusy = false;
 let shopLogoJob = 0;
+let appLogoDraft = '';
+let appLogoBusy = false;
+let appLogoJob = 0;
 let expenseModalCtx = { date: null };
 let reportRange = 'today';
 let loginBuffer = '';
@@ -768,6 +771,8 @@ function normalizeState(raw) {
   data.settings.rielSymbol = String(data.settings.rielSymbol || '៛').trim().replace(/[<>&"']/g, '').slice(0, 4) || '៛';
   const logo = cleanProductPhoto(data.settings.logo);
   if (logo) data.settings.logo = logo; else delete data.settings.logo;
+  const appLogo = cleanProductPhoto(data.settings.appLogo);
+  if (appLogo) data.settings.appLogo = appLogo; else delete data.settings.appLogo;
   data.settings.theme = data.settings.theme === 'dark' ? 'dark' : 'light';
   if (data.settings.storeName === 'Nova Cafe') data.settings.storeName = 'MN Cafe';
   return data;
@@ -1722,6 +1727,32 @@ function categoryName(id) { return (state.categories.find((c) => c.id === id) ||
 function getStaff(id) { return state.staff.find((s) => s.id === id); }
 function nextOrderNumber() { return Number(state.counters.nextOrder) || 1; }
 
+// Applies the POS logo to the brand marks and the browser/app icon.
+function applyBranding() {
+  const logo = state && state.settings ? cleanProductPhoto(state.settings.appLogo) : '';
+  $$('.logo-mark').forEach((el) => {
+    if (!el.dataset.original) el.dataset.original = el.innerHTML;
+    if (logo) {
+      if (!el.querySelector('img') || el.querySelector('img').getAttribute('src') !== logo) {
+        el.innerHTML = `<img src="${esc(logo)}" alt="" draggable="false" />`;
+      }
+    } else if (el.dataset.original && el.innerHTML !== el.dataset.original) {
+      el.innerHTML = el.dataset.original;
+    }
+  });
+  $$('link[rel="icon"]').forEach((link) => {
+    if (!link.dataset.original) link.dataset.original = link.getAttribute('href');
+    link.setAttribute('href', logo || link.dataset.original);
+  });
+  let apple = document.querySelector('link[rel="apple-touch-icon"]');
+  if (logo) {
+    if (!apple) { apple = document.createElement('link'); apple.rel = 'apple-touch-icon'; document.head.appendChild(apple); }
+    apple.setAttribute('href', logo);
+  } else if (apple) {
+    apple.remove();
+  }
+}
+
 function setShopLogoError(message) {
   const el = $('#shopLogoError');
   if (el) el.textContent = message || '';
@@ -1784,6 +1815,70 @@ async function handleShopLogoFile(file) {
     setShopLogoError(err && err.message ? err.message : 'That photo could not be processed. Try another image.');
   } finally {
     if (input && job === shopLogoJob) input.value = '';
+  }
+}
+
+function setAppLogoError(message) {
+  const el = $('#appLogoError');
+  if (el) el.textContent = message || '';
+}
+function syncAppLogoPreview() {
+  const preview = $('#appLogoPreview');
+  if (!preview) return;
+  const photo = cleanProductPhoto(appLogoDraft);
+  preview.classList.toggle('has-photo', !!photo);
+  if (photo) {
+    preview.removeAttribute('style');
+    preview.innerHTML = `<img src="${esc(photo)}" alt="App logo preview" />`;
+  } else {
+    preview.style.background = 'linear-gradient(140deg, #5b5bf0, #a855f7)';
+    preview.style.color = '#fff';
+    preview.innerHTML = '<svg viewBox="0 0 64 64" width="34" height="34"><path d="M20 44V20l24 24V20" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  const remove = $('#appLogoRemove');
+  if (remove) remove.hidden = !photo;
+  const label = $('#appLogoPickLabel');
+  if (label) label.textContent = photo ? 'Change logo' : 'Upload logo';
+}
+function clearAppLogoDraft() {
+  appLogoJob += 1;
+  appLogoBusy = false;
+  appLogoDraft = '';
+  const field = $('#appLogoField');
+  if (field) field.classList.remove('is-busy');
+  const input = $('#appLogoInput');
+  if (input) input.value = '';
+  setAppLogoError('');
+  syncAppLogoPreview();
+}
+async function handleAppLogoFile(file) {
+  if (!file) return;
+  const job = ++appLogoJob;
+  const field = $('#appLogoField');
+  const input = $('#appLogoInput');
+  setAppLogoError('');
+  const problem = productPhotoFileError(file);
+  if (problem) {
+    setAppLogoError(problem);
+    if (input) input.value = '';
+    return;
+  }
+  appLogoBusy = true;
+  if (field) field.classList.add('is-busy');
+  try {
+    const photo = await compressProductPhoto(file);
+    if (job !== appLogoJob) return;
+    appLogoDraft = photo;
+    appLogoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    syncAppLogoPreview();
+  } catch (err) {
+    if (job !== appLogoJob) return;
+    appLogoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    setAppLogoError(err && err.message ? err.message : 'That image could not be processed. Try another one.');
+  } finally {
+    if (input && job === appLogoJob) input.value = '';
   }
 }
 
@@ -4419,6 +4514,9 @@ function renderSettingsPage() {
   shopLogoDraft = cleanProductPhoto(s.logo);
   shopLogoBusy = false;
   shopLogoJob += 1;
+  appLogoDraft = cleanProductPhoto(s.appLogo);
+  appLogoBusy = false;
+  appLogoJob += 1;
   const sizeKB = Math.max(0.1, new Blob([JSON.stringify(state)]).size / 1024).toFixed(1);
   const low = state.products.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= LOW_STOCK).length;
   page.innerHTML = `
@@ -4485,6 +4583,21 @@ function renderSettingsPage() {
                 </div>
               </div>
             </div>` : (s.logo ? `<div class="field"><label>Shop logo</label><div class="shop-logo-static"><img src="${esc(s.logo)}" alt="Shop logo" /></div></div>` : '')}
+            ${isHeadManager() ? `<div class="field">
+              <label>POS app logo <span class="field-hint" style="font-weight:400">(sidebar, sign-in and browser/app icon)</span></label>
+              <div class="photo-field" id="appLogoField">
+                <div class="photo-preview shop-logo-preview${appLogoDraft ? ' has-photo' : ''}" id="appLogoPreview" aria-hidden="true"></div>
+                <div class="photo-controls">
+                  <div class="photo-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="app-logo-pick">${ICONS.camera || ICONS.plus}<span id="appLogoPickLabel">Upload logo</span></button>
+                    <button type="button" class="btn btn-ghost btn-sm photo-remove" id="appLogoRemove" data-action="app-logo-remove" hidden>Remove logo</button>
+                  </div>
+                  <p class="field-hint photo-hint" id="appLogoHint">JPG, PNG, WebP or GIF up to 15 MB. A square image works best.</p>
+                  <p class="form-error" id="appLogoError" role="alert"></p>
+                  <input type="file" id="appLogoInput" class="photo-input" accept="image/*" hidden />
+                </div>
+              </div>
+            </div>` : ''}
           </div>
         </div>
 
@@ -4582,6 +4695,7 @@ function renderSettingsPage() {
       <div class="storage-meter"><span>Local storage used</span><span><b>${sizeKB} KB</b> · saved automatically</span></div>
     </div>`;
   syncShopLogoPreview();
+  syncAppLogoPreview();
 }
 
 function saveSettings(form) {
@@ -4594,8 +4708,9 @@ function saveSettings(form) {
   if (!storeName) { toast('Store name cannot be empty.', 'error'); return; }
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) { toast('Tax rate must be between 0 and 100.', 'error'); return; }
   if (!Number.isFinite(rielRate) || rielRate < 0 || rielRate > 999999) { toast('Riel rate must be a positive number.', 'error'); return; }
-  if (shopLogoBusy) { toast('Please wait for the logo to finish processing.', 'error'); return; }
+  if (shopLogoBusy || appLogoBusy) { toast('Please wait for the logo to finish processing.', 'error'); return; }
   const logo = isHeadManager() ? cleanProductPhoto(shopLogoDraft) : cleanProductPhoto(state.settings.logo);
+  const appLogo = isHeadManager() ? cleanProductPhoto(appLogoDraft) : cleanProductPhoto(state.settings.appLogo);
   state.settings = {
     ...state.settings,
     storeName,
@@ -4610,8 +4725,11 @@ function saveSettings(form) {
   };
   if (logo) state.settings.logo = logo;
   else delete state.settings.logo;
+  if (appLogo) state.settings.appLogo = appLogo;
+  else delete state.settings.appLogo;
   persistState();
   applyTheme(state.settings.theme);
+  applyBranding();
   renderShell();
   renderSettingsPage();
   toast('Settings saved', 'success');
@@ -7307,7 +7425,7 @@ function exportAttendanceCSV() {
 const MANAGER_ONLY_ACTIONS = new Set([
   'product-add', 'product-edit', 'product-delete', 'product-photo-pick', 'product-photo-remove',
   'categories-manage', 'category-add', 'category-delete',
-  'staff-add', 'staff-edit', 'staff-photo-pick', 'staff-photo-remove',
+  'staff-add', 'staff-edit', 'staff-photo-pick', 'staff-photo-remove', 'app-logo-pick', 'app-logo-remove',
   'expense-delete', 'clear-attendance', 'clear-cup-counts',
   'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
   'report-range', 'report-export', 'goto-products', 'clear-products-filter',
@@ -7499,6 +7617,12 @@ function handleDocumentClick(e) {
       break;
     }
     case 'shop-logo-remove': clearShopLogoDraft(); break;
+    case 'app-logo-pick': {
+      const input = $('#appLogoInput');
+      if (input) input.click();
+      break;
+    }
+    case 'app-logo-remove': clearAppLogoDraft(); break;
 
     case 'report-range':
       reportRange = el.dataset.range || 'today';
@@ -7619,6 +7743,9 @@ function handleDocumentChange(e) {
   } else if (target.id === 'shopLogoInput') {
     const file = target.files && target.files[0];
     if (file) handleShopLogoFile(file);
+  } else if (target.id === 'appLogoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleAppLogoFile(file);
   } else if (target.id === 'productCategoryFilter') {
     productsState.category = target.value;
     renderProductsBody();
@@ -7646,6 +7773,7 @@ function init() {
   cloudSession = loadCloudSession();
   loadSyncState();
   applyTheme(state.settings.theme);
+  applyBranding();
   bindEvents();
   tickClock();
   setInterval(tickClock, 15000);
