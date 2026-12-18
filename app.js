@@ -4506,6 +4506,14 @@ function renderSettingsPage() {
         <div class="data-action-info"><strong>Clear sales history</strong><span>Delete all ${state.orders.length} order${state.orders.length === 1 ? '' : 's'} and reset receipt numbering. Products, staff, settings, cup counts, checklists, attendance and notes stay.</span></div>
         <button class="btn btn-ghost btn-sm" data-action="clear-sales" style="color:var(--danger)">${ICONS.trash} Clear</button>
       </div>
+      ${isHeadManager() ? `<div class="data-action">
+        <div class="data-action-info"><strong>Clear attendance history</strong><span>Delete all ${allAttendanceEntries().length} attendance entr${allAttendanceEntries().length === 1 ? 'y' : 'ies'} and the manager notes attached to them. Staff accounts and sales stay.</span></div>
+        <button class="btn btn-ghost btn-sm" data-action="clear-attendance" style="color:var(--danger)">${ICONS.trash} Clear</button>
+      </div>
+      <div class="data-action">
+        <div class="data-action-info"><strong>Clear cup count history</strong><span>Delete every recorded cup count (${dailyHistoryDays().length} day${dailyHistoryDays().length === 1 ? '' : 's'}) including today's. Checklist ticks and everything else stay.</span></div>
+        <button class="btn btn-ghost btn-sm" data-action="clear-cup-counts" style="color:var(--danger)">${ICONS.trash} Clear</button>
+      </div>` : ''}
       <div class="data-action">
         <div class="data-action-info"><strong>Reset this phone</strong><span>${cloudSession ? 'Wipe this phone\'s local copy and re-download the latest data from the shared store.' : 'Wipe everything on this phone. It will start fresh.'}</span></div>
         <button class="btn btn-danger btn-sm" data-action="factory-reset">Reset</button>
@@ -4630,6 +4638,47 @@ async function performClearSales() {
   persistState();
   renderSettingsPage();
   toast('Sales history cleared', 'info');
+}
+
+function clearAttendanceFrom(data) {
+  data.attendance = { days: {} };
+}
+function clearCupCountsFrom(data) {
+  Object.keys(data.daily.days).forEach((key) => {
+    const day = data.daily.days[key];
+    if (!day) return;
+    delete day.cups;
+    if (!day.tasks || !Object.keys(day.tasks).length) delete data.daily.days[key];
+  });
+}
+
+async function performClearData(kind) {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const connected = Boolean(CLOUD_ENABLED && cloudSession);
+  const apply = (data) => {
+    if (kind === 'attendance') clearAttendanceFrom(data);
+    else clearCupCountsFrom(data);
+  };
+  if (connected) {
+    if (!navigator.onLine) { toast('Clearing this needs an internet connection to update the shared store.', 'error'); return; }
+    if (pendingCount() > 0) { toast('Wait for pending changes to sync first.', 'error'); return; }
+    const next = jsonClone(state);
+    apply(next);
+    try {
+      const res = await cloudRpc('replace_store_state', { p_op_id: newOpId(), p_since_version: syncVersion, p_new_state: next });
+      if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
+      await applyServerResponse(res);
+      renderSettingsPage();
+      toast(kind === 'attendance' ? 'Attendance history cleared across the shared store' : 'Cup count history cleared across the shared store', 'info');
+    } catch (err) {
+      toast(isCloudNetworkError(err) ? 'No connection — nothing was cleared.' : ((err && err.message) || 'Could not clear the data.'), 'error');
+    }
+    return;
+  }
+  apply(state);
+  persistState();
+  renderSettingsPage();
+  toast(kind === 'attendance' ? 'Attendance history cleared' : 'Cup count history cleared', 'info');
 }
 
 function performFactoryReset() {
@@ -7171,7 +7220,7 @@ const MANAGER_ONLY_ACTIONS = new Set([
   'product-add', 'product-edit', 'product-delete', 'product-photo-pick', 'product-photo-remove',
   'categories-manage', 'category-add', 'category-delete',
   'staff-add', 'staff-edit', 'staff-photo-pick', 'staff-photo-remove',
-  'expense-delete',
+  'expense-delete', 'clear-attendance', 'clear-cup-counts',
   'export-backup', 'import-backup', 'clear-sales', 'factory-reset',
   'report-range', 'report-export', 'goto-products', 'clear-products-filter',
   'checklist-manage', 'checklist-edit', 'checklist-delete', 'checklist-move',
@@ -7383,6 +7432,24 @@ function handleDocumentClick(e) {
         message: 'This permanently deletes <b>' + state.orders.length + ' order' + (state.orders.length === 1 ? '' : 's') + '</b> and resets receipt numbers to #1001. Products, staff, settings, cup counts, checklists, attendance and manager notes are kept. Export a backup first if you want to keep a copy.' + (cloudSession ? ' Clearing sales updates the shared store, so every phone sees the change.' : ''),
         confirmText: 'Clear sales history',
         onConfirm: () => performClearSales()
+      });
+      break;
+    case 'clear-attendance':
+      if (!isHeadManager()) { toast('Head manager access required.', 'error'); break; }
+      confirmDialog({
+        title: 'Clear attendance history?',
+        message: 'This permanently deletes <b>' + allAttendanceEntries().length + ' attendance entr' + (allAttendanceEntries().length === 1 ? 'y' : 'ies') + '</b>, including clock-in/out times, ratings, confirmations and every manager note attached to them. Staff accounts, sales, cup counts and checklists stay. Export a backup first if you want to keep a copy.',
+        confirmText: 'Clear attendance',
+        onConfirm: () => performClearData('attendance')
+      });
+      break;
+    case 'clear-cup-counts':
+      if (!isHeadManager()) { toast('Head manager access required.', 'error'); break; }
+      confirmDialog({
+        title: 'Clear cup count history?',
+        message: 'This permanently deletes every recorded cup count (' + dailyHistoryDays().length + ' day' + (dailyHistoryDays().length === 1 ? '' : 's') + '), including today\'s opening and closing counts. Checklist ticks, attendance, sales and products stay. Export a backup first if you want to keep a copy.',
+        confirmText: 'Clear cup counts',
+        onConfirm: () => performClearData('cups')
       });
       break;
     case 'factory-reset':
