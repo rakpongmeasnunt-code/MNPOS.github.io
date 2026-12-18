@@ -1055,6 +1055,9 @@ svg { flex: none; }
 .photo-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-preview.has-photo { border-style: solid; box-shadow: 0 6px 16px rgba(18, 23, 45, .12); }
 .photo-preview.staff-photo-preview { width: 88px; height: 88px; border-radius: 50%; font-size: 30px; font-weight: 700; color: #fff; }
+.photo-preview.shop-logo-preview { width: 88px; height: 88px; border-radius: 16px; font-size: 32px; font-weight: 800; }
+.shop-logo-static { width: 64px; height: 64px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.shop-logo-static img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-controls { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .photo-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .photo-actions .btn svg { width: 14px; height: 14px; }
@@ -1099,6 +1102,8 @@ svg { flex: none; }
 }
 .receipt-brand { text-align: center; padding-bottom: 14px; border-bottom: 1.5px dashed #d8dbe6; }
 .receipt-logo { width: 38px; height: 38px; border-radius: 11px; margin: 0 auto 8px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, #5b5bf0, #a855f7); font-weight: 800; font-size: 16px; }
+.receipt-logo.has-photo { overflow: hidden; background: #fff; }
+.receipt-logo.has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 11px; }
 .receipt-brand h3 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: #14172a; }
 .receipt-brand p { font-size: 9.5px; color: #7c849c; line-height: 1.55; margin-top: 3px; white-space: pre-line; }
 .receipt-meta { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1.5px dashed #d8dbe6; font-size: 9.5px; color: #5f6880; line-height: 1.6; }
@@ -1944,6 +1949,64 @@ svg { flex: none; }
   .expense-receipt { width: 36px; height: 36px; }
   .expense-side { gap: 5px; }
 }
+
+/* ============================================================
+   CUP TYPE SALES REPORT
+   ============================================================ */
+.cup-type-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.cup-type-stat {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 13px 15px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2);
+}
+.cts-icon { font-size: 19px; line-height: 1; }
+.cts-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); font-weight: 700; }
+.cup-type-stat strong { font-size: 22px; font-weight: 750; color: var(--text); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .cup-type-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cup-type-stat { padding: 10px; }
+  .cup-type-stat strong { font-size: 18px; }
+  .cts-label { font-size: 9px; }
+}
+
+/* ============================================================
+   SHIFT WARNINGS + SALES TARGET CELEBRATION
+   ============================================================ */
+.shift-warning {
+  display: flex; gap: 13px; align-items: flex-start;
+  padding: 15px 16px; border-radius: 14px; border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.shift-warning-late { border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); background: color-mix(in srgb, var(--warning-soft) 60%, var(--surface)); }
+.shift-warning-early { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface)); }
+.shift-warning-icon { flex: none; display: inline-flex; margin-top: 1px; color: var(--warning); }
+.shift-warning-early .shift-warning-icon { color: var(--danger); }
+.shift-warning-icon svg { width: 20px; height: 20px; }
+.shift-warning-main { font-size: 13px; line-height: 1.55; color: var(--text); font-weight: 600; }
+.shift-warning-motivation { font-size: 12.5px; line-height: 1.55; color: var(--text-2); margin-top: 8px; }
+
+.celebrate-pop {
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+  z-index: 400; width: min(420px, calc(100vw - 28px));
+  animation: celebrateIn .42s cubic-bezier(.2, .9, .3, 1.2);
+  pointer-events: none;
+}
+.celebrate-pop.out { animation: celebrateOut .3s ease forwards; }
+.celebrate-card {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px; border-radius: 16px;
+  background: linear-gradient(140deg, #6366f1, #a855f7 70%, #ec4899);
+  color: #fff; box-shadow: 0 18px 44px rgba(90, 91, 240, .42), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.celebrate-emoji { font-size: 26px; line-height: 1; flex: none; animation: celebrateBounce .9s ease infinite alternate; }
+.celebrate-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.celebrate-text strong { font-size: 14.5px; font-weight: 750; letter-spacing: -.01em; }
+.celebrate-text span { font-size: 12px; line-height: 1.45; opacity: .9; }
+.celebrate-close { flex: none; width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: rgba(255,255,255,.16); }
+.celebrate-close:hover { background: rgba(255,255,255,.28); }
+.celebrate-close svg { width: 14px; height: 14px; }
+@keyframes celebrateIn { from { opacity: 0; transform: translate(-50%, -18px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes celebrateOut { to { opacity: 0; transform: translate(-50%, -14px) scale(.97); } }
+@keyframes celebrateBounce { from { transform: rotate(-8deg) scale(1); } to { transform: rotate(8deg) scale(1.12); } }
 
 /* ============================================================
    HEAD MANAGER SALARY
