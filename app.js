@@ -5009,9 +5009,9 @@ function renderReportsPage() {
 
     ${cupReportsCardHTML(reportRange)}
 
-    ${expenseReportsCardHTML(reportRange)}
-
     ${isHeadManager() ? cupTypeSalesCardHTML(reportRange) : ''}
+
+    ${expenseReportsCardHTML(reportRange)}
 
     ${isHeadManager() ? salaryCardHTML() : ''}`;
 }
