@@ -1058,6 +1058,8 @@ svg { flex: none; }
 .photo-preview.shop-logo-preview { width: 88px; height: 88px; border-radius: 16px; font-size: 32px; font-weight: 800; }
 .shop-logo-static { width: 64px; height: 64px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
 .shop-logo-static img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.logo-mark { overflow: hidden; }
+.logo-mark img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
 .photo-controls { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .photo-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .photo-actions .btn svg { width: 14px; height: 14px; }
