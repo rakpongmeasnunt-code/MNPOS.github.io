@@ -8,9 +8,12 @@ const CART_KEY = 'novapos.cart.v1';
 const APP_VERSION = '1.5.0';
 
 /* ---------- shared store (Supabase) ---------- */
-const CLOUD_URL = 'https://bmorckdtjeqfiikkovpy.supabase.co';
-const CLOUD_KEY = 'sb_publishable_gDR2pyDWZv2U-dGvG4OJ2Q_tjxz-ig6';
-const CLOUD_ENABLED = true;
+// Connection details live in config.js so each store can use its own project.
+const MN_CONFIG = (typeof window !== 'undefined' && window.MN_POS_CONFIG) || {};
+const CLOUD_URL = String(MN_CONFIG.cloudUrl || 'https://bmorckdtjeqfiikkovpy.supabase.co').trim().replace(/\/+$/, '');
+const CLOUD_KEY = String(MN_CONFIG.cloudKey || 'sb_publishable_gDR2pyDWZv2U-dGvG4OJ2Q_tjxz-ig6').trim();
+// With placeholder values the app simply runs on this phone only.
+const CLOUD_ENABLED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(CLOUD_URL) && CLOUD_KEY.length >= 20;
 const CLOUD_SESSION_KEY = 'novapos.cloud.session.v1';
 const CLOUD_EMAIL_KEY = 'novapos.cloud.email.v1';
 const CLOUD_SYNC_KEY = 'novapos.sync.v1';
@@ -644,6 +647,7 @@ function normalizeExpense(raw) {
     note,
     receipt: receipt || '',
     by,
+    method: raw.method === 'aba' ? 'aba' : 'cash',
     kind: raw.kind === 'salary' ? 'salary' : '',
     month: /^\d{4}-\d{2}$/.test(String(raw.month || '')) ? String(raw.month) : ''
   };
@@ -1385,6 +1389,7 @@ function cloudStatusMeta() {
 }
 
 function renderCloudStatusActions() {
+  if (!CLOUD_ENABLED) return '<span class="field-hint" style="margin:0">Cloud sync is not set up. Add your Supabase project URL and key in config.js to share data across phones.</span>';
   if (cloudSession) {
     return `<button class="btn btn-ghost btn-sm" data-action="sync-now">${ICONS.swap} Sync now</button>
       <button class="btn btn-ghost btn-sm" data-action="disconnect-store" style="color:var(--danger)">${ICONS.cloud} Disconnect this phone</button>`;
@@ -2189,6 +2194,7 @@ function requestLogout() {
 }
 
 function doLogout() {
+  closeSideMenu();
   closeModal();
   closeCart(true);
   session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
@@ -2202,6 +2208,48 @@ function doLogout() {
   $('#loginScreen').hidden = false;
   renderLogin();
   toast('Signed out', 'info');
+}
+
+/* ---------- side menu (phones / tablets) ---------- */
+function openSideMenu() {
+  const drawer = $('#sideDrawer');
+  if (!drawer || drawer.hidden === false || !session.staff) return;
+  const user = $('#sideDrawerUser');
+  if (user) {
+    user.innerHTML = `${staffAvatarHTML(session.staff)}<div class="drawer-user-meta"><strong>${esc(session.staff.name)}</strong><span>${esc(roleLabel(session.staff.role))}</span></div>`;
+  }
+  const nav = $('#sideDrawerNav');
+  if (nav) {
+    nav.innerHTML = $$('#nav .nav-btn').filter((b) => !b.hidden).map((b) => {
+      const view = b.dataset.nav;
+      const label = b.querySelector('span') ? b.querySelector('span').textContent : view;
+      const icon = b.querySelector('svg') ? b.querySelector('svg').outerHTML : '';
+      return `<button type="button" class="drawer-nav-btn ${view === currentView ? 'active' : ''}" data-nav="${esc(view)}">${icon}<span>${esc(label)}</span></button>`;
+    }).join('');
+  }
+  const note = $('#sideDrawerNote');
+  const sideNote = $('#sideNote');
+  if (note) note.textContent = sideNote ? sideNote.textContent : 'MN POS v' + APP_VERSION;
+  drawer.hidden = false;
+  document.body.classList.add('menu-open');
+  requestAnimationFrame(() => drawer.classList.add('open'));
+  const btn = $('#menuBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  const active = nav ? nav.querySelector('.drawer-nav-btn.active') : null;
+  if (active && typeof active.focus === 'function') setTimeout(() => active.focus({ preventScroll: true }), 180);
+}
+
+function closeSideMenu() {
+  const drawer = $('#sideDrawer');
+  if (!drawer || drawer.hidden) return;
+  drawer.classList.remove('open');
+  document.body.classList.remove('menu-open');
+  const btn = $('#menuBtn');
+  if (btn) {
+    btn.setAttribute('aria-expanded', 'false');
+    if (document.activeElement && drawer.contains(document.activeElement)) btn.focus({ preventScroll: true });
+  }
+  setTimeout(() => { if (!drawer.classList.contains('open')) drawer.hidden = true; }, 280);
 }
 
 function renderShell() {
@@ -2333,6 +2381,14 @@ function bindEvents() {
   $('#cartFab').addEventListener('click', openCart);
   $('#cartBackdrop').addEventListener('click', () => closeCart());
   $('#importFile').addEventListener('change', handleImportFile);
+  const menuBtn = $('#menuBtn');
+  if (menuBtn) menuBtn.addEventListener('click', openSideMenu);
+  const drawerBackdrop = $('#sideDrawerBackdrop');
+  if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeSideMenu);
+  const drawerClose = $('#sideDrawerClose');
+  if (drawerClose) drawerClose.addEventListener('click', closeSideMenu);
+  const drawerLogout = $('#sideDrawerLogout');
+  if (drawerLogout) drawerLogout.addEventListener('click', () => { closeSideMenu(); requestLogout(); });
   document.addEventListener('keydown', handleKeydown);
   $('#modalRoot').addEventListener('mousedown', (e) => {
     if (e.target === $('#modalRoot')) closeModal();
@@ -2358,6 +2414,11 @@ function handleKeydown(e) {
     if (/^\d$/.test(e.key)) { e.preventDefault(); handleLoginKey(e.key); }
     else if (e.key === 'Backspace') { e.preventDefault(); handleLoginKey('back'); }
     else if (e.key === 'Escape') { e.preventDefault(); handleLoginKey('clear'); }
+    return;
+  }
+  const drawer = $('#sideDrawer');
+  if (drawer && !drawer.hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeSideMenu(); }
     return;
   }
   const modalOpen = !$('#modalRoot').hidden;
@@ -4502,11 +4563,11 @@ function renderSettingsPage() {
         <div class="data-action-info"><strong>Restore backup</strong><span>Replace everything on this device with a previous MN POS backup.</span></div>
         <button class="btn btn-ghost btn-sm" data-action="import-backup">${ICONS.upload} Restore</button>
       </div>
-      <div class="data-action">
+      ${isHeadManager() ? `<div class="data-action">
         <div class="data-action-info"><strong>Clear sales history</strong><span>Delete all ${state.orders.length} order${state.orders.length === 1 ? '' : 's'} and reset receipt numbering. Products, staff, settings, cup counts, checklists, attendance and notes stay.</span></div>
         <button class="btn btn-ghost btn-sm" data-action="clear-sales" style="color:var(--danger)">${ICONS.trash} Clear</button>
       </div>
-      ${isHeadManager() ? `<div class="data-action">
+      <div class="data-action">
         <div class="data-action-info"><strong>Clear attendance history</strong><span>Delete all ${allAttendanceEntries().length} attendance entr${allAttendanceEntries().length === 1 ? 'y' : 'ies'} and the manager notes attached to them. Staff accounts and sales stay.</span></div>
         <button class="btn btn-ghost btn-sm" data-action="clear-attendance" style="color:var(--danger)">${ICONS.trash} Clear</button>
       </div>
@@ -4615,13 +4676,14 @@ async function performRestore(data) {
 }
 
 async function performClearSales() {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
   const connected = Boolean(CLOUD_ENABLED && cloudSession);
   if (connected) {
     if (!navigator.onLine) { toast('Clearing sales needs an internet connection to update the shared store.', 'error'); return; }
     if (pendingCount() > 0) { toast('Wait for pending changes to sync before clearing sales.', 'error'); return; }
     const next = jsonClone(state);
     next.orders = [];
-    next.counters.nextOrder = 1;
+    next.counters.nextOrder = 1001;
     try {
       const res = await cloudRpc('replace_store_state', { p_op_id: newOpId(), p_since_version: syncVersion, p_new_state: next });
       if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
@@ -5260,7 +5322,10 @@ function expenseRowHTML(expense) {
       : `<span class="expense-receipt">${ICONS.receipt}</span>`}
     <div class="expense-main">
       <div class="expense-note">${expense.note ? esc(expense.note) : '<span class="cell-muted">No note</span>'}</div>
-      <div class="expense-meta">${esc(expense.by ? expense.by.name : 'Staff')} · ${esc(formatDateTime(expense.createdAt))}</div>
+      <div class="expense-meta">
+        <span class="expense-method ${expense.method === 'aba' ? 'aba' : 'cash'}">${expense.method === 'aba' ? 'ABA' : 'Cash'}</span>
+        ${esc(expense.by ? expense.by.name : 'Staff')} · ${esc(formatDateTime(expense.createdAt))}
+      </div>
     </div>
     <div class="expense-side">
       <strong class="expense-amount">${amount}</strong>
@@ -5282,7 +5347,7 @@ function expenseDailyCardHTML() {
     </div>
     <div class="expense-foot">
       <button type="button" class="btn btn-primary btn-sm" data-action="expense-add">${ICONS.plus} Add expense</button>
-      ${head ? '' : '<span class="field-hint" style="margin:0">The daily total is visible to the head manager only.</span>'}
+
     </div>
   </div>`;
 }
@@ -5290,13 +5355,19 @@ function expenseReportsCardHTML(range) {
   const list = expensesInRange(range);
   const total = expenseTotal(list);
   const head = isHeadManager();
+  const cashTotal = round2(list.filter((e) => e.method !== 'aba').reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
+  const abaTotal = round2(list.filter((e) => e.method === 'aba').reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
   return `<div class="card chart-card">
     <div class="card-head">
       <div><h3>Expenses</h3><p>${REPORT_LABELS[range] || 'This period'} · ${list.length} recorded</p></div>
       <div class="chart-total"><span>Total spend</span>${head ? money(total) : '••••'}</div>
     </div>
-    ${list.length ? `<div class="expense-list">${list.map(expenseRowHTML).join('')}</div>` : `<div class="mini-empty">No expenses in this period yet.</div>`}
-
+    ${list.length ? `<div class="expense-list">${list.map(expenseRowHTML).join('')}</div>
+    <div class="expense-report-foot">
+      <span class="expense-foot-item"><span class="expense-method cash">Cash</span><b>${head ? money(cashTotal) : '••••'}</b></span>
+      <span class="expense-foot-item"><span class="expense-method aba">ABA</span><b>${head ? money(abaTotal) : '••••'}</b></span>
+    </div>` : `<div class="mini-empty">No expenses in this period yet.</div>`}
+    ${head ? '' : '<p class="field-hint" style="margin:14px 0 0">Only the head manager can see the expense totals.</p>'}
   </div>`;
 }
 /* ---------- head manager salary ---------- */
@@ -5459,6 +5530,7 @@ function recordSalaryExpense(payroll) {
       note,
       receipt: '',
       by: session.staff ? { id: session.staff.id, name: session.staff.name } : null,
+      method: 'cash',
       kind: 'salary',
       month
     });
@@ -5524,6 +5596,19 @@ function openExpenseModal() {
           <div class="field">
             <label for="expenseNote">What did you buy? <span class="field-hint" style="font-weight:400">(note)</span></label>
             <textarea class="textarea" id="expenseNote" name="note" rows="2" maxlength="200" placeholder="e.g. Ice, milk and cups for the morning shift"></textarea>
+          </div>
+          <div class="field">
+            <label>Paid with</label>
+            <div class="expense-methods" role="radiogroup" aria-label="Paid with">
+              <label class="expense-method-choice">
+                <input type="radio" name="method" value="cash" checked />
+                <span>${ICONS.cash} Cash</span>
+              </label>
+              <label class="expense-method-choice">
+                <input type="radio" name="method" value="aba" />
+                <span>${ICONS.aba} ABA</span>
+              </label>
+            </div>
           </div>
           <div class="field">
             <label>Receipt photo <span class="field-hint" style="font-weight:400">(optional)</span></label>
@@ -5626,6 +5711,8 @@ function saveExpense(form) {
   const amountRaw = String(form.elements['amount'] && form.elements['amount'].value || '').trim();
   const amount = Number(amountRaw);
   const note = String((form.elements['note'] && form.elements['note'].value) || '').trim();
+  const methodRaw = String((form.elements['method'] && form.elements['method'].value) || 'cash');
+  const method = methodRaw === 'aba' ? 'aba' : 'cash';
   const error = $('#expenseFormError');
   if (receiptPhotoBusy) { if (error) error.textContent = 'Please wait for the receipt to finish processing.'; return; }
   if (!Number.isFinite(amount) || amount <= 0) { if (error) error.textContent = 'Enter the amount spent.'; return; }
@@ -5640,7 +5727,8 @@ function saveExpense(form) {
     amount: round2(amount),
     note,
     receipt,
-    by: session.staff ? { id: session.staff.id, name: session.staff.name } : null
+    by: session.staff ? { id: session.staff.id, name: session.staff.name } : null,
+    method
   };
   state.expenses.push(expense);
   const saved = persistState();
@@ -7232,6 +7320,7 @@ function handleDocumentClick(e) {
   const navEl = e.target.closest('[data-nav]');
   if (navEl && !$('#app').hidden) {
     e.preventDefault();
+    closeSideMenu();
     navigate(navEl.dataset.nav);
     return;
   }
@@ -7427,6 +7516,7 @@ function handleDocumentClick(e) {
     case 'export-backup': exportBackup(); break;
     case 'import-backup': $('#importFile').click(); break;
     case 'clear-sales':
+      if (!isHeadManager()) { toast('Head manager access required.', 'error'); break; }
       confirmDialog({
         title: 'Clear all sales history?',
         message: 'This permanently deletes <b>' + state.orders.length + ' order' + (state.orders.length === 1 ? '' : 's') + '</b> and resets receipt numbers to #1001. Products, staff, settings, cup counts, checklists, attendance and manager notes are kept. Export a backup first if you want to keep a copy.' + (cloudSession ? ' Clearing sales updates the shared store, so every phone sees the change.' : ''),
