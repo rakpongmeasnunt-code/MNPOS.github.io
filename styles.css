@@ -1793,6 +1793,80 @@ svg { flex: none; }
 }
 
 /* ============================================================
+   iPHONE / iPAD POLISH
+   Modern, friendly and easy to tap on phones and tablets.
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { -webkit-tap-highlight-color: transparent; }
+button, [role="button"], a, input, select, textarea, summary { touch-action: manipulation; }
+::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: none; }
+
+/* Touch devices: springy press feedback and roomier tap targets */
+@media (hover: none) and (pointer: coarse) {
+  .product-card, .chip, .nav-btn, .btn, .icon-btn, .row-btn, .task-choice, .size-choice, .color-btn, .pay-method, .quick-cash button {
+    transition: transform .18s cubic-bezier(.2, .9, .3, 1.4), box-shadow .18s ease, background .18s ease;
+  }
+  .product-card:active, .size-choice:active, .pay-method:active { transform: scale(.965); }
+  .btn:active, .chip:active, .nav-btn:active, .icon-btn:active, .row-btn:active, .quick-cash button:active { transform: scale(.94); }
+  .row-btn { width: 38px; height: 38px; }
+  .icon-btn, .modal-close { width: 38px; height: 38px; }
+  .nav-btn { min-height: 46px; }
+  .cart-fab { padding-top: 13px; padding-bottom: 13px; }
+  .task-row, .checklist-admin-row { min-height: 48px; }
+}
+
+/* Phones (iPhone 16 Pro and similar): respect the notch and home bar */
+@media (max-width: 720px) {
+  .sidebar {
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+  .main { height: calc(100dvh - 64px - env(safe-area-inset-bottom)); }
+  .cart { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .cart-backdrop { inset: 0 0 calc(64px + env(safe-area-inset-bottom)) 0; }
+  .cart-fab { bottom: calc(76px + env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); }
+  .toasts { bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .nav-btn.active {
+    background: linear-gradient(160deg, rgba(123, 123, 255, .28), rgba(168, 85, 247, .16));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 6px 16px rgba(90, 91, 240, .18);
+  }
+  .nav-btn.active svg { color: #c7c8ff; }
+  .product-card:active { box-shadow: var(--shadow-sm); }
+  .chips { scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+}
+
+/* Tablets (iPad portrait and landscape): more breathing room */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .page-inner { padding: 22px 22px 40px; }
+  .product-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+  .product-card { min-height: 156px; }
+  .p-emoji { width: 50px; height: 50px; font-size: 25px; }
+  .modal-card.modal-lg { max-width: 760px; }
+  .modal-card.modal-sm { max-width: 460px; }
+  .staff-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .login-card { max-width: 440px; }
+  .login-keypad button { height: 58px; }
+  .kpi-value { font-size: 24px; }
+  .chart-card { padding: 18px; }
+}
+@media (min-width: 721px) and (max-width: 960px) {
+  .topbar { height: 70px; padding: 0 20px; }
+  .topbar h1 { font-size: 19px; }
+  .sidebar { height: 70px; }
+  .main { height: calc(100dvh - 70px); }
+  .nav-btn svg { width: 22px; height: 22px; }
+  .nav-btn span { font-size: 9.5px; }
+  .cart { bottom: 70px; }
+  .cart-backdrop { inset: 0 0 70px 0; }
+  .cart-fab { bottom: 84px; }
+  .toasts { bottom: 150px; }
+}
+
+/* ============================================================
    SYNC CHIP
    ============================================================ */
 .sync-chip {
