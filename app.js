@@ -467,11 +467,19 @@ function cleanProductPhoto(value) {
   return photo;
 }
 
+const CUP_TYPES = ['small', 'large', 'hot'];
+function cupTypeLabel(type) {
+  if (type === 'small') return 'Small';
+  if (type === 'large') return 'Large';
+  if (type === 'hot') return 'Hot';
+  return '';
+}
+
 function normalizeProduct(product) {
   if (!product || typeof product !== 'object') return product;
   const normalized = { ...product };
   const variants = [];
-  if (Array.isArray(product.variants) && product.variants.length >= 2) {
+  if (Array.isArray(product.variants) && product.variants.length >= 1) {
     const used = new Set();
     for (const [index, raw] of product.variants.slice(0, 2).entries()) {
       if (!raw || typeof raw !== 'object') continue;
@@ -485,11 +493,24 @@ function normalizeProduct(product) {
       variants.push({ id, label, price: round2(value) });
     }
   }
-  if (variants.length === 2) {
+
+  // Cup type: "both" (Small & Large), or a single cup: small / large / hot.
+  let cupType = CUP_TYPES.includes(String(product.cupType)) ? String(product.cupType) : '';
+  if (!cupType && variants.length === 1 && CUP_TYPES.includes(variants[0].id)) cupType = variants[0].id;
+  if (!cupType) cupType = variants.length === 2 ? 'both' : '';
+
+  if (cupType === 'both' && variants.length === 2) {
+    normalized.cupType = 'both';
     normalized.variants = variants;
     normalized.price = Math.min(variants[0].price, variants[1].price);
+  } else if (cupType && variants.length >= 1) {
+    const match = variants.find((v) => v.id === cupType) || variants[0];
+    normalized.cupType = cupType;
+    normalized.variants = [{ id: cupType, label: cupTypeLabel(cupType), price: match.price }];
+    normalized.price = match.price;
   } else {
     delete normalized.variants;
+    delete normalized.cupType;
     normalized.price = round2(Math.max(0, Number(normalized.price) || 0));
   }
   const photo = cleanProductPhoto(product.photo);
@@ -1824,6 +1845,14 @@ function productVariants(product) {
     String(variant.label || '').trim() && Number.isFinite(Number(variant.price)));
 }
 function productHasSizes(product) { return productVariants(product).length === 2; }
+function productCupType(product) {
+  if (!product) return '';
+  const type = String(product.cupType || '');
+  if (CUP_TYPES.includes(type)) return type;
+  const variants = productVariants(product);
+  if (variants.length === 1 && CUP_TYPES.includes(variants[0].id)) return variants[0].id;
+  return '';
+}
 function productVariant(product, variantId) {
   return productVariants(product).find((variant) => variant.id === variantId) || null;
 }
@@ -2385,14 +2414,16 @@ function renderProductGrid() {
     const stock = stockInfo(p);
     const out = p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
     const variants = productVariants(p);
-    const price = variants.length ? Math.min(...variants.map((v) => Number(v.price))) : Number(p.price) || 0;
-    const sizeNote = variants.length ? variants.map((v) => v.label).join(' / ') : '';
-    return `<button class="product-card${p.photo ? ' has-photo' : ''}" data-action="add-to-cart" data-id="${esc(p.id)}" ${out ? 'disabled' : ''} title="${variants.length ? 'Choose a size for ' + esc(p.name) : 'Add ' + esc(p.name)}">
+    const multi = variants.length > 1;
+    const cupType = productCupType(p);
+    const price = multi ? Math.min(...variants.map((v) => Number(v.price))) : Number(p.price) || 0;
+    const sizeNote = multi ? variants.map((v) => v.label).join(' / ') : (cupType ? cupTypeLabel(cupType) + ' cup' : '');
+    return `<button class="product-card${p.photo ? ' has-photo' : ''}" data-action="add-to-cart" data-id="${esc(p.id)}" ${out ? 'disabled' : ''} title="${multi ? 'Choose a size for ' + esc(p.name) : 'Add ' + esc(p.name)}">
       ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
       <span class="p-name">${esc(p.name)}</span>
       <span class="p-meta">
         <span class="p-price-stack">
-          <span class="p-price">${variants.length ? '<span class="p-from">from</span> ' : ''}${money(price)}</span>
+          <span class="p-price">${multi ? '<span class="p-from">from</span> ' : ''}${money(price)}</span>
           ${sizeNote ? `<span class="p-sizes">${esc(sizeNote)}</span>` : ''}
         </span>
         ${stock.text ? `<span class="p-stock ${stock.out ? 'out' : ''}">${esc(stock.text)}</span>` : ''}
@@ -2977,6 +3008,7 @@ function completeSale() {
       name: p.name,
       variantId: variant ? variant.id : null,
       variantLabel: variant ? variant.label : null,
+      cupType: productCupType(p) || null,
       emoji: p.emoji || '🛍️',
       price: round2(cartLinePrice(item)),
       qty: item.qty,
@@ -3014,6 +3046,7 @@ function completeSale() {
     syncPending: cloudConnected ? true : undefined
   };
 
+  const salesBefore = todayNetSales();
   items.forEach((item) => {
     const p = getProduct(item.productId);
     if (p && p.stock !== null && p.stock !== undefined) {
@@ -3022,6 +3055,7 @@ function completeSale() {
   });
   state.orders.push(order);
   state.counters.nextOrder = number + 1;
+  maybeCelebrateTarget(salesBefore, todayNetSales());
 
   if (cloudConnected) {
     suppressDiffDepth += 1;
@@ -3476,9 +3510,9 @@ function renderProductsBody() {
           const isLow = stock !== null && stock <= LOW_STOCK;
           const isOut = stock !== null && stock <= 0;
           const variants = productVariants(p);
-          const priceText = variants.length
+          const priceText = variants.length > 1
             ? money(Math.min(...variants.map((v) => Number(v.price)))) + ' – ' + money(Math.max(...variants.map((v) => Number(v.price))))
-            : money(p.price);
+            : money(p.price) + (productCupType(p) ? ' · ' + cupTypeLabel(productCupType(p)) + ' cup' : '');
           return `<tr>
             <td><div class="product-cell">
               ${productThumbHTML('p-emoji', { photo: p.photo, emoji: p.emoji || '🛍️', color: p.color })}
@@ -3523,8 +3557,15 @@ function openProductModal(productId) {
   productPhotoJob += 1;
   const sizes = productHasSizes(p);
   const sizeVariants = productVariants(p);
-  const smallPrice = sizes ? (sizeVariants.find((v) => v.id === 'small' || v.label.toLowerCase() === 'small') || sizeVariants[0]).price : '';
-  const largePrice = sizes ? (sizeVariants.find((v) => v.id === 'large' || v.label.toLowerCase() === 'large') || sizeVariants[1]).price : '';
+  const existingCupType = productCupType(p);
+  const cupMode = sizes ? 'both' : (existingCupType || 'none');
+  const variantPrice = (id) => {
+    const v = sizeVariants.find((x) => x.id === id || x.label.toLowerCase() === id);
+    return v ? v.price : '';
+  };
+  const smallPrice = variantPrice('small');
+  const largePrice = variantPrice('large');
+  const hotPrice = variantPrice('hot');
   openModal(modalShell(existing ? 'Edit product' : 'Add a product', `
     <form data-form="product" data-id="${esc(existing ? existing.id : '')}">
       <div class="modal-body">
@@ -3569,20 +3610,31 @@ function openProductModal(productId) {
               <label class="checkbox" style="margin-top:2px"><input type="checkbox" id="productUnlimited" name="unlimited" ${isUnlimited ? 'checked' : ''} /> <span>Unlimited (made to order)</span></label>
             </div>
             <div class="field full">
-              <label class="checkbox"><input type="checkbox" id="productSizes" name="sizes" ${sizes ? 'checked' : ''} /> <span>Sell this product in Small &amp; Large sizes</span></label>
-              <p class="field-hint" style="margin:0">One product, two prices. Staff will choose a size when adding it to an order.</p>
+              <label for="productCupType">Cup type <span class="field-hint" style="font-weight:400">(how this product is served)</span></label>
+              <select class="select" id="productCupType" name="cupType">
+                <option value="none" ${cupMode === 'none' ? 'selected' : ''}>Standard — one price, no cup choice</option>
+                <option value="both" ${cupMode === 'both' ? 'selected' : ''}>Small &amp; Large — staff choose the size</option>
+                <option value="small" ${cupMode === 'small' ? 'selected' : ''}>Only small cup</option>
+                <option value="large" ${cupMode === 'large' ? 'selected' : ''}>Only large cup</option>
+                <option value="hot" ${cupMode === 'hot' ? 'selected' : ''}>Hot cup</option>
+              </select>
+              <p class="field-hint" style="margin:0">Only-small, only-large and hot-cup sales are counted in a report the head manager can review.</p>
             </div>
-            <div class="field full" id="productSizeFields" ${sizes ? '' : 'hidden'}>
+            <div class="field full" id="productSizeFields" ${cupMode === 'both' || cupMode === 'small' || cupMode === 'large' ? '' : 'hidden'}>
               <div class="field-row">
-                <div class="field">
+                <div class="field" id="productSmallPriceField">
                   <label for="productSmallPrice">Small price</label>
-                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productSmallPrice" name="smallPrice" type="number" min="0" step="0.01" value="${smallPrice === '' ? '' : Number(smallPrice).toFixed(2)}" placeholder="0.00" ${sizes ? 'required' : ''} /></div>
+                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productSmallPrice" name="smallPrice" type="number" min="0" step="0.01" value="${smallPrice === '' ? '' : Number(smallPrice).toFixed(2)}" placeholder="0.00" /></div>
                 </div>
-                <div class="field">
+                <div class="field" id="productLargePriceField">
                   <label for="productLargePrice">Large price</label>
-                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productLargePrice" name="largePrice" type="number" min="0" step="0.01" value="${largePrice === '' ? '' : Number(largePrice).toFixed(2)}" placeholder="0.00" ${sizes ? 'required' : ''} /></div>
+                  <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productLargePrice" name="largePrice" type="number" min="0" step="0.01" value="${largePrice === '' ? '' : Number(largePrice).toFixed(2)}" placeholder="0.00" /></div>
                 </div>
               </div>
+            </div>
+            <div class="field full" id="productHotPriceField" ${cupMode === 'hot' ? '' : 'hidden'}>
+              <label for="productHotPrice">Hot cup price</label>
+              <div class="input-affix"><span class="affix">${esc(state.settings.currency)}</span><input class="input" id="productHotPrice" name="hotPrice" type="number" min="0" step="0.01" value="${hotPrice === '' ? '' : Number(hotPrice).toFixed(2)}" placeholder="0.00" /></div>
             </div>
             <div class="field">
               <label for="productEmoji">Fallback icon <span class="field-hint" style="font-weight:400">(when no photo)</span></label>
@@ -3622,22 +3674,30 @@ function openProductModal(productId) {
     });
   }
   const syncSizeFields = () => {
-    const toggle = $('#productSizes');
-    if (!toggle) return;
-    const on = toggle.checked;
+    const select = $('#productCupType');
+    if (!select) return;
+    const mode = select.value;
     const priceField = $('#productPriceField');
-    if (priceField) priceField.hidden = on;
+    if (priceField) priceField.hidden = mode !== 'none';
     const sizeFields = $('#productSizeFields');
-    if (sizeFields) sizeFields.hidden = !on;
+    if (sizeFields) sizeFields.hidden = !(mode === 'both' || mode === 'small' || mode === 'large');
+    const smallField = $('#productSmallPriceField');
+    if (smallField) smallField.hidden = mode === 'large';
+    const largeField = $('#productLargePriceField');
+    if (largeField) largeField.hidden = mode === 'small';
+    const hotField = $('#productHotPriceField');
+    if (hotField) hotField.hidden = mode !== 'hot';
     const priceInput = $('#productPrice');
-    if (priceInput) priceInput.required = !on;
+    if (priceInput) priceInput.required = mode === 'none';
     const smallInput = $('#productSmallPrice');
     const largeInput = $('#productLargePrice');
-    if (smallInput) smallInput.required = on;
-    if (largeInput) largeInput.required = on;
+    const hotInput = $('#productHotPrice');
+    if (smallInput) smallInput.required = mode === 'both' || mode === 'small';
+    if (largeInput) largeInput.required = mode === 'both' || mode === 'large';
+    if (hotInput) hotInput.required = mode === 'hot';
   };
-  const sizeToggle = $('#productSizes');
-  if (sizeToggle) sizeToggle.addEventListener('change', syncSizeFields);
+  const cupSelect = $('#productCupType');
+  if (cupSelect) cupSelect.addEventListener('change', syncSizeFields);
   syncSizeFields();
   const emojiInput = $('#productEmoji');
   if (emojiInput) emojiInput.addEventListener('input', () => {
@@ -3807,10 +3867,12 @@ function saveProduct(form) {
   const formData = new FormData(form);
   const name = String(formData.get('name') || '').trim();
   const categoryId = String(formData.get('categoryId') || '');
-  const hasSizes = formData.get('sizes') === 'on';
+  const cupModeRaw = String(formData.get('cupType') || 'none');
+  const cupMode = ['both', 'small', 'large', 'hot'].includes(cupModeRaw) ? cupModeRaw : 'none';
   const singlePrice = Number(formData.get('price'));
   const smallPrice = Number(formData.get('smallPrice'));
   const largePrice = Number(formData.get('largePrice'));
+  const hotPrice = Number(formData.get('hotPrice'));
   const skuRaw = String(formData.get('sku') || '').trim();
   const emoji = String(formData.get('emoji') || '').trim() || '🛍️';
   const color = String(formData.get('color') || PRODUCT_COLORS[0]);
@@ -3823,9 +3885,15 @@ function saveProduct(form) {
   if (rawPhoto && !photo) { if (error) error.textContent = 'That photo is not valid. Remove it and upload it again.'; return; }
   if (!name) { if (error) error.textContent = 'Product name is required.'; return; }
   if (!categoryId || !state.categories.some((c) => c.id === categoryId)) { if (error) error.textContent = 'Choose a valid category.'; return; }
-  if (hasSizes) {
+  if (cupMode === 'both') {
     if (!Number.isFinite(smallPrice) || smallPrice < 0) { if (error) error.textContent = 'Enter a valid Small price of zero or more.'; return; }
     if (!Number.isFinite(largePrice) || largePrice < 0) { if (error) error.textContent = 'Enter a valid Large price of zero or more.'; return; }
+  } else if (cupMode === 'small') {
+    if (!Number.isFinite(smallPrice) || smallPrice < 0) { if (error) error.textContent = 'Enter a valid Small price of zero or more.'; return; }
+  } else if (cupMode === 'large') {
+    if (!Number.isFinite(largePrice) || largePrice < 0) { if (error) error.textContent = 'Enter a valid Large price of zero or more.'; return; }
+  } else if (cupMode === 'hot') {
+    if (!Number.isFinite(hotPrice) || hotPrice < 0) { if (error) error.textContent = 'Enter a valid Hot cup price of zero or more.'; return; }
   } else if (!Number.isFinite(singlePrice) || singlePrice < 0) {
     if (error) error.textContent = 'Enter a valid price of zero or more.'; return;
   }
@@ -3842,24 +3910,36 @@ function saveProduct(form) {
     id: existing ? existing.id : uid('prd'),
     name,
     categoryId,
-    price: round2(hasSizes ? Math.min(smallPrice, largePrice) : singlePrice),
+    price: round2(cupMode === 'both' ? Math.min(smallPrice, largePrice)
+      : cupMode === 'small' ? smallPrice
+      : cupMode === 'large' ? largePrice
+      : cupMode === 'hot' ? hotPrice
+      : singlePrice),
     stock,
     sku: skuRaw || (existing && existing.sku) || autoSku,
     emoji,
     color
   };
   if (photo) product.photo = photo;
-  if (hasSizes) {
+  if (cupMode === 'both') {
+    product.cupType = 'both';
     product.variants = [
       { id: 'small', label: 'Small', price: round2(smallPrice) },
       { id: 'large', label: 'Large', price: round2(largePrice) }
     ];
+  } else if (cupMode === 'small' || cupMode === 'large' || cupMode === 'hot') {
+    const price = cupMode === 'small' ? smallPrice : cupMode === 'large' ? largePrice : hotPrice;
+    product.cupType = cupMode;
+    product.variants = [{ id: cupMode, label: cupTypeLabel(cupMode), price: round2(price) }];
   }
   let saved = false;
   if (existing) {
     const before = { ...existing };
     Object.assign(existing, product);
-    if (!hasSizes) delete existing.variants;
+    if (cupMode === 'none') {
+      delete existing.variants;
+      delete existing.cupType;
+    }
     if (!photo) delete existing.photo;
     saved = persistState();
     if (!saved) {
@@ -4465,16 +4545,32 @@ function performFactoryReset() {
 /* ============================================================
    REPORTS
    ============================================================ */
-const REPORT_LABELS = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+const REPORT_LABELS = { today: 'Today', yesterday: 'Yesterday', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+
+function reportRangesForRole() {
+  if (isHeadManager()) return ['today', 'yesterday', '7d', '30d'];
+  return ['today', 'yesterday', '7d'];
+}
+function clampReportRange() {
+  if (!reportRangesForRole().includes(reportRange)) reportRange = 'today';
+}
 
 function reportOrders(range) {
+  if (range === 'yesterday') {
+    const start = startOfYesterday();
+    const end = startOfToday();
+    return state.orders.filter((o) => {
+      const d = new Date(o.createdAt);
+      return d >= start && d < end;
+    });
+  }
   const start = rangeStart(range);
   return state.orders.filter((o) => new Date(o.createdAt) >= start);
 }
 
 function reportBucketData(range, orders) {
   const buckets = [];
-  if (range === 'today') {
+  if (range === 'today' || range === 'yesterday') {
     const labels = ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'];
     for (let i = 0; i < 8; i++) buckets.push({ label: labels[i], fullLabel: labels[i], value: 0 });
     orders.forEach((o) => {
@@ -4530,6 +4626,7 @@ function reportBucketData(range, orders) {
 function renderReportsPage() {
   const page = $('#reportsPage');
   if (!page) return;
+  clampReportRange();
   const allInRange = reportOrders(reportRange);
   const paid = allInRange.filter((o) => !o.refunded);
   const refunded = allInRange.filter((o) => o.refunded);
@@ -4583,9 +4680,7 @@ function renderReportsPage() {
       <div><h2>Store performance</h2><p>${REPORT_LABELS[reportRange]} · ${paid.length} paid order${paid.length === 1 ? '' : 's'}${refunded.length ? ' · ' + refunded.length + ' refunded' : ''}</p></div>
       <div class="toolbar-actions">
         <div class="segmented" aria-label="Report range">
-          <button class="${reportRange === 'today' ? 'active' : ''}" data-action="report-range" data-range="today">Today</button>
-          <button class="${reportRange === '7d' ? 'active' : ''}" data-action="report-range" data-range="7d">7 days</button>
-          <button class="${reportRange === '30d' ? 'active' : ''}" data-action="report-range" data-range="30d">30 days</button>
+          ${reportRangesForRole().map((range) => `<button class="${reportRange === range ? 'active' : ''}" data-action="report-range" data-range="${range}">${range === '7d' ? '7 days' : range === '30d' ? '30 days' : REPORT_LABELS[range]}</button>`).join('')}
         </div>
         <button class="btn btn-ghost btn-sm" data-action="report-export">${ICONS.download} Export</button>
       </div>
@@ -4705,7 +4800,33 @@ function renderReportsPage() {
 
     ${expenseReportsCardHTML(reportRange)}
 
+    ${isHeadManager() ? cupTypeSalesCardHTML(reportRange) : ''}
+
     ${isHeadManager() ? salaryCardHTML() : ''}`;
+}
+
+// Head-manager report of products sold as only-small, only-large or hot cup.
+function cupTypeSalesCardHTML(range) {
+  const orders = reportOrders(range).filter((o) => !o.refunded);
+  const counts = { small: 0, large: 0, hot: 0 };
+  orders.forEach((o) => (o.items || []).forEach((i) => {
+    const live = i.productId ? getProduct(i.productId) : null;
+    const type = CUP_TYPES.includes(String(i.cupType)) ? String(i.cupType) : (live ? productCupType(live) : '');
+    if (counts[type] !== undefined) counts[type] += Number(i.qty) || 0;
+  }));
+  const total = counts.small + counts.large + counts.hot;
+  return `<div class="card chart-card" id="cupTypeSalesCard">
+    <div class="card-head">
+      <div><h3>Cup type sales</h3><p>${REPORT_LABELS[range] || 'This period'} · only-small, only-large and hot-cup items sold</p></div>
+      <span class="count-pill">${total} cup${total === 1 ? '' : 's'}</span>
+    </div>
+    <div class="cup-type-stats">
+      <div class="cup-type-stat"><span class="cts-icon">🥤</span><span class="cts-label">Only small</span><strong>${counts.small}</strong></div>
+      <div class="cup-type-stat"><span class="cts-icon">🥤</span><span class="cts-label">Only large</span><strong>${counts.large}</strong></div>
+      <div class="cup-type-stat"><span class="cts-icon">☕</span><span class="cts-label">Hot cup</span><strong>${counts.hot}</strong></div>
+    </div>
+    <p class="field-hint" style="margin:14px 0 0">Counted from every sale. Only the head manager sees this report.</p>
+  </div>`;
 }
 
 /* ============================================================
@@ -4948,13 +5069,28 @@ function cupHistoryHTML() {
 /* ============================================================
    EXPENSES
    ============================================================ */
+// Salary expenses are private to the head manager.
+function expenseVisibleToMe(expense) {
+  return !expense || expense.kind !== 'salary' || isHeadManager();
+}
 function expensesForDay(date) {
   const d = date || todayKey();
-  return (state.expenses || []).filter((e) => e.date === d).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return (state.expenses || []).filter((e) => e.date === d && expenseVisibleToMe(e)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 function expensesInRange(range) {
-  const start = range === 'all' ? new Date(0) : rangeStart(range);
-  return (state.expenses || []).filter((e) => new Date(e.createdAt) >= start).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  let start = new Date(0);
+  let end = null;
+  if (range === 'yesterday') {
+    start = startOfYesterday();
+    end = startOfToday();
+  } else if (range !== 'all') {
+    start = rangeStart(range);
+  }
+  return (state.expenses || []).filter((e) => {
+    if (!expenseVisibleToMe(e)) return false;
+    const d = new Date(e.createdAt);
+    return d >= start && (!end || d < end);
+  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 function expenseTotal(list) {
   return round2((list || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
@@ -6234,9 +6370,14 @@ function clockInNow() {
   entry.clockOut = null;
   persistState();
   if (currentView === 'attendance') renderAttendancePage();
-  const suggestion = suggestedAttendanceRating(session.staff, entry, date);
-  if (suggestion === 'late' || suggestion === 'late-early') toast('Clocked in — this is after your shift start.', 'info');
-  else toast('Clocked in at ' + formatTime(entry.clockIn), 'success');
+  const bounds = attendanceShiftBounds(date, session.staff);
+  const grace = ATTENDANCE_GRACE * 60000;
+  const lateMs = bounds ? new Date(entry.clockIn).getTime() - (bounds.start.getTime() + grace) : 0;
+  if (lateMs > 0) {
+    showShiftWarning('late', Math.round(lateMs / 60000), session.staff);
+  } else {
+    toast('Clocked in at ' + formatTime(entry.clockIn), 'success');
+  }
 }
 
 function clockOutNow() {
@@ -6248,8 +6389,86 @@ function clockOutNow() {
   entry.clockOut = new Date().toISOString();
   persistState();
   if (currentView === 'attendance') renderAttendancePage();
-  const worked = attendanceWorked(entry);
-  toast('Clocked out' + (worked !== null ? ' — ' + formatMinutes(worked) + ' worked' : ''), 'success');
+  const bounds = attendanceShiftBounds(date, session.staff);
+  const grace = ATTENDANCE_GRACE * 60000;
+  const earlyMs = bounds ? bounds.end.getTime() - new Date(entry.clockOut).getTime() : 0;
+  if (earlyMs > grace) {
+    showShiftWarning('early', Math.round((earlyMs - grace) / 60000), session.staff);
+  } else {
+    const worked = attendanceWorked(entry);
+    toast('Clocked out' + (worked !== null ? ' — ' + formatMinutes(worked) + ' worked' : ''), 'success');
+  }
+}
+
+function showShiftWarning(kind, minutes, staff) {
+  const shift = staffShift(staff);
+  const shiftText = shift ? ' Your shift is ' + shift.start + '–' + shift.end + '.' : '';
+  const first = (staff && staff.name ? staff.name.split(' ')[0] : 'there');
+  const isLate = kind === 'late';
+  const title = isLate ? 'You clocked in late' : 'You are clocking out early';
+  const main = isLate
+    ? 'You started ' + minutes + ' minute' + (minutes === 1 ? '' : 's') + ' after your shift began (including the ' + ATTENDANCE_GRACE + '-minute grace period).' + shiftText
+    : 'You are leaving ' + minutes + ' minute' + (minutes === 1 ? '' : 's') + ' before your shift ends.' + shiftText;
+  const motivation = isLate
+    ? 'Arriving a few minutes early gives you time to count the drawer, check the cups and start smoothly. Tomorrow is a fresh start — you\'ve got this, ' + first + '! 💪'
+    : 'If you must leave early, let a manager know first so someone can cover the counter. Thanks for the hard work today, ' + first + '! 🙌';
+  openModal(modalShell(title, `
+    <div class="modal-body">
+      <div class="shift-warning shift-warning-${isLate ? 'late' : 'early'}">
+        <span class="shift-warning-icon">${isLate ? ICONS.clock : ICONS.alert}</span>
+        <div>
+          <p class="shift-warning-main">${esc(main)}</p>
+          <p class="shift-warning-motivation">${esc(motivation)}</p>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Got it</button></div>`, { closable: true }), 'modal-sm');
+}
+
+/* ---------- sales target motivation ---------- */
+const SALES_TARGET_STEP = 50;
+function todayNetSales() {
+  const start = startOfToday();
+  return round2(state.orders
+    .filter((o) => !o.refunded && new Date(o.createdAt) >= start)
+    .reduce((sum, o) => sum + (Number(o.total) || 0), 0));
+}
+function maybeCelebrateTarget(before, after) {
+  const step = SALES_TARGET_STEP;
+  const prev = Math.floor((Number(before) || 0) / step);
+  const next = Math.floor((Number(after) || 0) / step);
+  if (next <= prev) return;
+  const milestone = next * step;
+  const messages = [
+    'Every cup counts. Keep the momentum going!',
+    'The team is on fire today. Keep it up!',
+    'Great pace! Push for the next target.',
+    'Nice work! Serve each customer with a smile.',
+    'You are beating the target. Keep it rolling!'
+  ];
+  const message = messages[(next - 1) % messages.length];
+  celebratePop(money(milestone) + ' target hit!', message + ' Today\'s sales: ' + money(after));
+}
+function celebratePop(title, message) {
+  const el = document.createElement('div');
+  el.className = 'celebrate-pop';
+  el.innerHTML = `<div class="celebrate-card" role="status">
+    <span class="celebrate-emoji">🎉</span>
+    <div class="celebrate-text"><strong>${esc(title)}</strong><span>${esc(message)}</span></div>
+    <button type="button" class="celebrate-close" aria-label="Dismiss">${ICONS.close}</button>
+  </div>`;
+  document.body.appendChild(el);
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 320);
+  };
+  const close = el.querySelector('.celebrate-close');
+  if (close) close.addEventListener('click', remove);
+  el.addEventListener('click', (e) => { if (e.target === el) remove(); });
+  setTimeout(remove, 6000);
 }
 
 /* ---------- attendance page rendering ---------- */
@@ -7033,6 +7252,7 @@ function handleDocumentClick(e) {
 
     case 'report-range':
       reportRange = el.dataset.range || 'today';
+      clampReportRange();
       renderReportsPage();
       break;
     case 'report-export': {
