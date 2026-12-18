@@ -1292,8 +1292,8 @@ svg { flex: none; }
 .history-stat strong small { font-size: 10.5px; font-weight: 550; color: var(--text-3); letter-spacing: 0; }
 .cup-history { overflow-x: auto; }
 .cup-history-head, .cup-history-row {
-  display: grid; align-items: center; gap: 10px; padding: 0 18px; min-width: 680px;
-  grid-template-columns: minmax(140px, 1.4fr) 70px 84px 70px 84px minmax(110px, 1fr) 32px;
+  display: grid; align-items: center; gap: 10px; padding: 0 18px; min-width: 920px;
+  grid-template-columns: minmax(130px, 1.3fr) repeat(6, 64px) 76px minmax(100px, 1fr) 32px;
 }
 .cup-history-head {
   padding-top: 10px; padding-bottom: 10px; background: var(--surface-2); border-bottom: 1px solid var(--border);
@@ -1668,7 +1668,7 @@ svg { flex: none; }
   .ch-cell > span { display: block; font-size: 8.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-3); font-weight: 650; }
   .ch-cell b { font-size: 14px; }
   .ch-cell small { font-size: 9.5px; }
-  .ch-by { grid-column: 1 / span 3; }
+  .ch-by { grid-column: 1 / -1; }
   .ch-by b { white-space: normal; overflow: visible; }
   .ch-actions { position: absolute; top: 9px; right: 9px; }
   .ch-actions .row-btn { width: 32px; height: 32px; }
@@ -1900,6 +1900,14 @@ svg { flex: none; }
 }
 
 /* ============================================================
+   CUP COUNT FIELDS (small / large / hot)
+   ============================================================ */
+.cup-count-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 520px) {
+  .cup-count-fields { grid-template-columns: 1fr; gap: 10px; }
+}
+
+/* ============================================================
    EXPENSES
    ============================================================ */
 .expense-list { display: flex; flex-direction: column; }
@@ -1936,6 +1944,30 @@ svg { flex: none; }
   .expense-receipt { width: 36px; height: 36px; }
   .expense-side { gap: 5px; }
 }
+
+/* ============================================================
+   HEAD MANAGER SALARY
+   ============================================================ */
+.salary-form { display: flex; flex-direction: column; gap: 14px; }
+.salary-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.salary-result {
+  display: flex; flex-direction: column; gap: 0;
+  border: 1px solid var(--border); border-radius: 13px; overflow: hidden; background: var(--surface-2);
+}
+.salary-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 11px 14px; border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text-2);
+}
+.salary-row:last-child { border-bottom: 0; }
+.salary-row span { display: flex; flex-direction: column; gap: 1px; }
+.salary-row small { font-size: 10.5px; color: var(--text-3); }
+.salary-row b { font-size: 13.5px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.salary-total { background: var(--accent-soft); color: var(--accent-text); }
+.salary-total b { color: var(--accent-text); font-size: 15px; }
+.salary-actions { display: flex; align-items: center; gap: 12px; }
+.salary-actions .form-error { flex: 1; margin: 0; }
+.salary-actions .form-error:empty { display: none; }
 
 /* ============================================================
    CUP COUNTS IN REPORTS

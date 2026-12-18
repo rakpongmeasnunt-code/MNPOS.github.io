@@ -45,8 +45,8 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Export the filtered list to CSV for spreadsheets, with payment method and note columns.
 
 ### Daily operations (everyone on shift)
-- **Cup counts:** at opening, record how many **small** and **large** cups are on hand.
-- At closing, record the remaining small and large cups. MN POS calculates **Cups Used = (Opening small + Opening large) − (Closing small + Closing large)**, shows who opened and closed the shop and when, and locks the day's counts once closing is saved.
+- **Cup counts:** at opening, record how many **small**, **large** and **hot** cups are on hand.
+- At closing, record the remaining small, large and hot cups. MN POS calculates **Cups Used = total opening − total closing (per cup type)**, shows who opened and closed the shop and when, and locks the day's counts once closing is saved.
 - Before closing, staff can correct a mistyped opening count; every change is time-stamped in the day's activity log. After closing, only a manager can edit the counts, and each correction is recorded.
 - **Cup count history** lists every recorded day with opening and closing small/large counts, cups used and who recorded it, plus last-7-days usage and daily average. Managers can export the history to CSV.
 - **Daily checklist:** tasks are grouped into **Opening**, **Shift Handover** and **Closing**. Staff tick tasks off as they finish them, and every tick shows who did it and when. Ticks reset automatically each morning.
@@ -84,7 +84,8 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 - Top products and team leaderboard.
 - Low-stock list with a shortcut to the product catalog.
 - **Expenses** for the selected period, with the total spend. The total figure is shown only to the **head manager**; other managers see the entries with the total masked.
-- **Cup counts** for the selected period: each day's opening/closing small and large counts, cups used per day, plus total cups used, small/large totals and the daily average.
+- **Cup counts** for the selected period: each day's opening/closing small, large and hot counts, cups used per day, plus total cups used, small/large/hot totals and the daily average.
+- **Head manager salary** (visible only to the head manager): enter the daily salary, pay per day off, days off, OT pay per day, OT days, attendance bonus per day and attendance days. Amounts accept up to 5 decimals (e.g. `5.11111`). MN POS calculates **salary = daily salary × 26 working days**, **day-off pay = pay per day off × days off**, **overtime pay = OT pay per day × OT days**, **attendance bonus = bonus per day × attendance days**, and the **total pay**. Days off can be negative to deduct from the salary (e.g. −4 = −4 × pay per day off). Saving also records the total pay as this month's salary expense (one entry per month, updated on each save), so monthly spending in Expenses includes salary. The values are saved and sync with the shared store.
 - Export the selected period to CSV.
 
 ### Staff (manager)
@@ -122,7 +123,8 @@ Change PINs and add real staff in **Staff** (head manager / manager only). The d
 | Products & categories | — | Yes | Yes |
 | Reports | — | Yes | Yes |
 | Staff | — | Yes | Yes |
-| Settings, backups, reset | — | Yes | Yes |
+| Settings, backups, reset | - | Yes | Yes |
+| Head manager salary calculator | - | - | Yes |
 
 ## Data and backups
 
