@@ -146,6 +146,9 @@ let staffPhotoJob = 0;
 let receiptPhotoDraft = '';
 let receiptPhotoBusy = false;
 let receiptPhotoJob = 0;
+let shopLogoDraft = '';
+let shopLogoBusy = false;
+let shopLogoJob = 0;
 let expenseModalCtx = { date: null };
 let reportRange = 'today';
 let loginBuffer = '';
@@ -759,6 +762,8 @@ function normalizeState(raw) {
   data.settings.currency = String(data.settings.currency || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
   data.settings.rielRate = clamp(Number(data.settings.rielRate) || 0, 0, 999999);
   data.settings.rielSymbol = String(data.settings.rielSymbol || '៛').trim().replace(/[<>&"']/g, '').slice(0, 4) || '៛';
+  const logo = cleanProductPhoto(data.settings.logo);
+  if (logo) data.settings.logo = logo; else delete data.settings.logo;
   data.settings.theme = data.settings.theme === 'dark' ? 'dark' : 'light';
   if (data.settings.storeName === 'Nova Cafe') data.settings.storeName = 'MN Cafe';
   return data;
@@ -1712,6 +1717,71 @@ function categoryName(id) { return (state.categories.find((c) => c.id === id) ||
 function getStaff(id) { return state.staff.find((s) => s.id === id); }
 function nextOrderNumber() { return Number(state.counters.nextOrder) || 1001; }
 
+function setShopLogoError(message) {
+  const el = $('#shopLogoError');
+  if (el) el.textContent = message || '';
+}
+function syncShopLogoPreview() {
+  const preview = $('#shopLogoPreview');
+  if (!preview) return;
+  const photo = cleanProductPhoto(shopLogoDraft);
+  const name = (state.settings.storeName || 'MN').trim();
+  preview.classList.toggle('has-photo', !!photo);
+  if (photo) {
+    preview.removeAttribute('style');
+    preview.innerHTML = `<img src="${esc(photo)}" alt="Shop logo preview" />`;
+  } else {
+    preview.style.background = 'linear-gradient(140deg, #5b5bf0, #a855f7)';
+    preview.style.color = '#fff';
+    preview.textContent = initials(name).slice(0, 1) || 'M';
+  }
+  const remove = $('#shopLogoRemove');
+  if (remove) remove.hidden = !photo;
+  const label = $('#shopLogoPickLabel');
+  if (label) label.textContent = photo ? 'Change logo' : 'Upload logo';
+}
+function clearShopLogoDraft() {
+  shopLogoJob += 1;
+  shopLogoBusy = false;
+  shopLogoDraft = '';
+  const field = $('#shopLogoField');
+  if (field) field.classList.remove('is-busy');
+  const input = $('#shopLogoInput');
+  if (input) input.value = '';
+  setShopLogoError('');
+  syncShopLogoPreview();
+}
+async function handleShopLogoFile(file) {
+  if (!file) return;
+  const job = ++shopLogoJob;
+  const field = $('#shopLogoField');
+  const input = $('#shopLogoInput');
+  setShopLogoError('');
+  const problem = productPhotoFileError(file);
+  if (problem) {
+    setShopLogoError(problem);
+    if (input) input.value = '';
+    return;
+  }
+  shopLogoBusy = true;
+  if (field) field.classList.add('is-busy');
+  try {
+    const photo = await compressProductPhoto(file);
+    if (job !== shopLogoJob) return;
+    shopLogoDraft = photo;
+    shopLogoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    syncShopLogoPreview();
+  } catch (err) {
+    if (job !== shopLogoJob) return;
+    shopLogoBusy = false;
+    if (field) field.classList.remove('is-busy');
+    setShopLogoError(err && err.message ? err.message : 'That photo could not be processed. Try another image.');
+  } finally {
+    if (input && job === shopLogoJob) input.value = '';
+  }
+}
+
 function staffAvatarHTML(staff, cls = 'avatar') {
   const name = (staff && staff.name) || '';
   const color = (staff && staff.color) || '#6366f1';
@@ -1861,7 +1931,12 @@ function cartLineKey(productId, variantId) {
 }
 function cartLineVariant(item) {
   const p = getProduct(item.productId);
-  return p ? productVariant(p, item.variantId) : null;
+  if (!p) return null;
+  const variant = productVariant(p, item.variantId);
+  if (variant) return variant;
+  // Single-cup products still show their cup (Small / Large / Hot) on the line.
+  const cup = productCupType(p);
+  return cup ? productVariant(p, cup) : null;
 }
 function cartLinePrice(item) {
   const p = getProduct(item.productId);
@@ -3107,7 +3182,9 @@ function receiptHTML(order) {
   return `<div class="receipt-paper">
     ${order.refunded ? `<div class="receipt-refunded"><span>Refunded</span></div>` : ''}
     <div class="receipt-brand">
-      <div class="receipt-logo">${esc(initials(store.name).slice(0, 1) || 'N')}</div>
+      ${cleanProductPhoto(state.settings.logo)
+        ? `<div class="receipt-logo has-photo"><img src="${esc(state.settings.logo)}" alt="" /></div>`
+        : `<div class="receipt-logo">${esc(initials(store.name).slice(0, 1) || 'N')}</div>`}
       <h3>${esc(store.name || 'My Store')}</h3>
       <p>${esc(store.address || '')}${store.phone ? '\n' + esc(store.phone) : ''}</p>
     </div>
@@ -3612,8 +3689,8 @@ function openProductModal(productId) {
             <div class="field full">
               <label for="productCupType">Cup type <span class="field-hint" style="font-weight:400">(how this product is served)</span></label>
               <select class="select" id="productCupType" name="cupType">
-                <option value="none" ${cupMode === 'none' ? 'selected' : ''}>Standard — one price, no cup choice</option>
-                <option value="both" ${cupMode === 'both' ? 'selected' : ''}>Small &amp; Large — staff choose the size</option>
+                <option value="none" ${cupMode === 'none' ? 'selected' : ''}>Standard —no cup choice</option>
+                <option value="both" ${cupMode === 'both' ? 'selected' : ''}>Small &amp; Large —choose the size</option>
                 <option value="small" ${cupMode === 'small' ? 'selected' : ''}>Only small cup</option>
                 <option value="large" ${cupMode === 'large' ? 'selected' : ''}>Only large cup</option>
                 <option value="hot" ${cupMode === 'hot' ? 'selected' : ''}>Hot cup</option>
@@ -4278,6 +4355,9 @@ function renderSettingsPage() {
   const page = $('#settingsPage');
   if (!page) return;
   const s = state.settings;
+  shopLogoDraft = cleanProductPhoto(s.logo);
+  shopLogoBusy = false;
+  shopLogoJob += 1;
   const sizeKB = Math.max(0.1, new Blob([JSON.stringify(state)]).size / 1024).toFixed(1);
   const low = state.products.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= LOW_STOCK).length;
   page.innerHTML = `
@@ -4329,6 +4409,21 @@ function renderSettingsPage() {
               <label for="setAddress">Address</label>
               <textarea class="textarea" id="setAddress" name="address" maxlength="160" rows="2">${esc(s.address)}</textarea>
             </div>
+            ${isHeadManager() ? `<div class="field">
+              <label>Shop profile photo <span class="field-hint" style="font-weight:400">(shown on receipts)</span></label>
+              <div class="photo-field" id="shopLogoField">
+                <div class="photo-preview shop-logo-preview${shopLogoDraft ? ' has-photo' : ''}" id="shopLogoPreview" aria-hidden="true"></div>
+                <div class="photo-controls">
+                  <div class="photo-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="shop-logo-pick">${ICONS.camera || ICONS.plus}<span id="shopLogoPickLabel">Upload logo</span></button>
+                    <button type="button" class="btn btn-ghost btn-sm photo-remove" id="shopLogoRemove" data-action="shop-logo-remove" hidden>Remove logo</button>
+                  </div>
+                  <p class="field-hint photo-hint" id="shopLogoHint">JPG, PNG, WebP or GIF up to 15 MB. Your shop logo replaces the letter on receipts.</p>
+                  <p class="form-error" id="shopLogoError" role="alert"></p>
+                  <input type="file" id="shopLogoInput" class="photo-input" accept="image/*" hidden />
+                </div>
+              </div>
+            </div>` : (s.logo ? `<div class="field"><label>Shop logo</label><div class="shop-logo-static"><img src="${esc(s.logo)}" alt="Shop logo" /></div></div>` : '')}
           </div>
         </div>
 
@@ -4417,6 +4512,7 @@ function renderSettingsPage() {
       </div>
       <div class="storage-meter"><span>Local storage used</span><span><b>${sizeKB} KB</b> · saved automatically</span></div>
     </div>`;
+  syncShopLogoPreview();
 }
 
 function saveSettings(form) {
@@ -4429,6 +4525,8 @@ function saveSettings(form) {
   if (!storeName) { toast('Store name cannot be empty.', 'error'); return; }
   if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) { toast('Tax rate must be between 0 and 100.', 'error'); return; }
   if (!Number.isFinite(rielRate) || rielRate < 0 || rielRate > 999999) { toast('Riel rate must be a positive number.', 'error'); return; }
+  if (shopLogoBusy) { toast('Please wait for the logo to finish processing.', 'error'); return; }
+  const logo = isHeadManager() ? cleanProductPhoto(shopLogoDraft) : cleanProductPhoto(state.settings.logo);
   state.settings = {
     ...state.settings,
     storeName,
@@ -4441,6 +4539,8 @@ function saveSettings(form) {
     showDemoHints: data.get('showDemoHints') === 'on',
     theme: String(data.get('theme') || state.settings.theme) === 'dark' ? 'dark' : 'light'
   };
+  if (logo) state.settings.logo = logo;
+  else delete state.settings.logo;
   persistState();
   applyTheme(state.settings.theme);
   renderShell();
@@ -4811,13 +4911,19 @@ function cupTypeSalesCardHTML(range) {
   const counts = { small: 0, large: 0, hot: 0 };
   orders.forEach((o) => (o.items || []).forEach((i) => {
     const live = i.productId ? getProduct(i.productId) : null;
-    const type = CUP_TYPES.includes(String(i.cupType)) ? String(i.cupType) : (live ? productCupType(live) : '');
+    // Small & Large products count by the size that was sold.
+    const variant = String(i.variantId || i.variantLabel || '').toLowerCase();
+    let type = '';
+    if (variant.startsWith('small')) type = 'small';
+    else if (variant.startsWith('large')) type = 'large';
+    else if (CUP_TYPES.includes(String(i.cupType))) type = String(i.cupType);
+    else if (live) type = productCupType(live);
     if (counts[type] !== undefined) counts[type] += Number(i.qty) || 0;
   }));
   const total = counts.small + counts.large + counts.hot;
   return `<div class="card chart-card" id="cupTypeSalesCard">
     <div class="card-head">
-      <div><h3>Cup type sales</h3><p>${REPORT_LABELS[range] || 'This period'} · only-small, only-large and hot-cup items sold</p></div>
+      <div><h3>Cup type sales</h3><p>${REPORT_LABELS[range] || 'This period'} · small, large and hot cups sold</p></div>
       <span class="count-pill">${total} cup${total === 1 ? '' : 's'}</span>
     </div>
     <div class="cup-type-stats">
@@ -7249,6 +7355,12 @@ function handleDocumentClick(e) {
     case 'expense-receipt-remove': clearReceiptPhotoDraft(); break;
     case 'expense-view-receipt': openReceiptViewer(el.dataset.id); break;
     case 'expense-delete': deleteExpense(el.dataset.id); break;
+    case 'shop-logo-pick': {
+      const input = $('#shopLogoInput');
+      if (input) input.click();
+      break;
+    }
+    case 'shop-logo-remove': clearShopLogoDraft(); break;
 
     case 'report-range':
       reportRange = el.dataset.range || 'today';
@@ -7347,6 +7459,9 @@ function handleDocumentChange(e) {
   } else if (target.id === 'expenseReceiptInput') {
     const file = target.files && target.files[0];
     if (file) handleReceiptPhotoFile(file);
+  } else if (target.id === 'shopLogoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleShopLogoFile(file);
   } else if (target.id === 'productCategoryFilter') {
     productsState.category = target.value;
     renderProductsBody();
