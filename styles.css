@@ -2097,6 +2097,8 @@ label.expense-method-choice:has(input:checked) {
   padding-top: 13px; border-top: 1px solid var(--border);
 }
 
+.receipt-print-hint { margin: 9px 2px 0; text-align: center; font-size: 10.5px; line-height: 1.45; color: var(--text-3); }
+
 /* ============================================================
    HELD ORDERS (save before checkout)
    ============================================================ */
