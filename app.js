@@ -198,6 +198,7 @@ function defaultSettings() {
     currency: '$',
     rielRate: 0,
     rielSymbol: '៛',
+    printerWidth: 32,
     taxRate: 8.5,
     receiptFooter: 'Thank you for visiting!\nSee you again soon.',
     showDemoHints: true,
@@ -800,6 +801,7 @@ function normalizeState(raw) {
   data.settings.currency = String(data.settings.currency || '$').trim().replace(/[<>&"']/g, '').slice(0, 4) || '$';
   data.settings.rielRate = clamp(Number(data.settings.rielRate) || 0, 0, 999999);
   data.settings.rielSymbol = String(data.settings.rielSymbol || '៛').trim().replace(/[<>&"']/g, '').slice(0, 4) || '៛';
+  data.settings.printerWidth = Number(data.settings.printerWidth) === 48 ? 48 : 32;
   const logo = cleanProductPhoto(data.settings.logo);
   if (logo) data.settings.logo = logo; else delete data.settings.logo;
   const appLogo = cleanProductPhoto(data.settings.appLogo);
@@ -3573,10 +3575,14 @@ function openReceipt(order, opts = {}) {
   pendingReceipt = order;
   const actions = `
     <div class="receipt-actions">
-      <button class="btn btn-ghost" data-action="print-receipt">${ICONS.print} Print receipt</button>
+      <button class="btn btn-ghost" data-action="print-receipt" title="Print to any printer set up on this device (Wi-Fi, USB or AirPrint)">${ICONS.print} Print receipt</button>
+      ${bluetoothPrintSupported() ? `<button class="btn btn-ghost" data-action="print-bluetooth" title="Send the receipt directly to a Bluetooth receipt printer">${ICONS.print} Bluetooth</button>` : ''}
       ${!opts.afterSale && !order.refunded ? `<button class="btn btn-danger" data-action="refund-order" data-id="${esc(order.id)}">${ICONS.refund} Refund</button>` : ''}
       <button class="btn btn-primary" data-action="close-modal">${opts.afterSale ? 'New sale' : 'Close'}</button>
-    </div>`;
+    </div>
+    <p class="receipt-print-hint">${bluetoothPrintSupported()
+      ? 'Wi-Fi and USB printers print from the normal dialog. Bluetooth prints straight to a receipt printer.'
+      : 'Wi-Fi, USB and AirPrint printers print from the normal dialog.'}</p>`;
   const success = opts.afterSale
     ? `<div class="receipt-success"><span class="rs-icon">${ICONS.check}</span><div><strong>Payment received — ${money(order.total, order.currency)}</strong><span>${order.syncPending ? 'Sending to the shared store… the final receipt number will be confirmed once it syncs.' : 'Sale #' + esc(order.number) + ' is complete. You can print the receipt below.'}</span></div></div>`
     : '';
@@ -3587,6 +3593,165 @@ function printReceipt() {
   if (!pendingReceipt) return;
   $('#printRoot').innerHTML = receiptHTML(pendingReceipt);
   window.print();
+}
+
+/* ---------- Bluetooth receipt printing (ESC/POS) ---------- */
+function bluetoothPrintSupported() {
+  return typeof navigator !== 'undefined' && !!navigator.bluetooth;
+}
+
+const ESCPOS_ASCII_MAP = {
+  '៛': 'R', '€': 'EUR', '£': 'GBP', '¥': 'Y', '₫': 'D', '−': '-', '×': 'x', '·': '.',
+  '→': '>', '“': '"', '”': '"', '‘': "'", '’': "'", '…': '...', '—': '-', '–': '-', '•': '*'
+};
+function escPosText(text) {
+  return String(text == null ? '' : text)
+    .replace(/\r\n?/g, '\n')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E\n]/g, (ch) => (ESCPOS_ASCII_MAP[ch] !== undefined ? ESCPOS_ASCII_MAP[ch] : '?'));
+}
+function escPosWrap(text, width) {
+  const out = [];
+  String(text).split('\n').forEach((paragraph) => {
+    let line = '';
+    paragraph.split(/\s+/).forEach((word) => {
+      while (word.length > width) {
+        if (line) { out.push(line); line = ''; }
+        out.push(word.slice(0, width));
+        word = word.slice(width);
+      }
+      if (!line) line = word;
+      else if ((line + ' ' + word).length <= width) line += ' ' + word;
+      else { out.push(line); line = word; }
+    });
+    out.push(line);
+  });
+  return out;
+}
+function escPosPad(left, right, width) {
+  const l = String(left);
+  const r = String(right);
+  const gap = Math.max(1, width - l.length - r.length);
+  return l + ' '.repeat(gap) + r;
+}
+
+// Builds raw ESC/POS bytes for a receipt. width = 32 (58 mm) or 48 (80 mm).
+function buildEscPosReceipt(order, width) {
+  const w = width === 48 ? 48 : 32;
+  const bytes = [];
+  const push = (...b) => bytes.push(...b);
+  const raw = (s) => push(...Array.from(escPosText(s), (ch) => ch.charCodeAt(0)));
+  const line = (s = '') => { raw(String(s).slice(0, w)); push(0x0A); };
+  const center = (on) => push(0x1B, 0x61, on ? 0x01 : 0x00);
+  const bold = (on) => push(0x1B, 0x45, on ? 0x01 : 0x00);
+  const double = (on) => push(0x1D, 0x21, on ? 0x11 : 0x00);
+  const divider = () => line('-'.repeat(w));
+
+  const sym = order.currency || (state.settings && state.settings.currency) || '$';
+  const store = order.store || { name: state.settings.storeName, address: state.settings.address, phone: state.settings.phone, footer: state.settings.receiptFooter };
+  const payment = order.payment || { method: 'card' };
+
+  push(0x1B, 0x40); // init
+  center(true);
+  bold(true); double(true);
+  line(store.name || 'MN POS');
+  double(false); bold(false);
+  escPosWrap(store.address || '', w).forEach((l) => line(l));
+  if (store.phone) line(store.phone);
+  center(false);
+  divider();
+  line(escPosPad('Receipt #' + order.number, formatDate(order.createdAt) + ' ' + formatTime(order.createdAt), w));
+  line(escPosPad('Staff: ' + (order.staff ? order.staff.name : 'Staff'), paymentLabel(payment.method), w));
+  divider();
+  (order.items || []).forEach((item) => {
+    escPosWrap(orderItemLabel(item), w).forEach((l) => line(l));
+    line(escPosPad('  ' + item.qty + ' x ' + (Number(item.price) || 0).toFixed(2), ((Number(item.price) || 0) * (Number(item.qty) || 0)).toFixed(2), w));
+  });
+  divider();
+  line(escPosPad('Subtotal', sym + (Number(order.subtotal) || 0).toFixed(2), w));
+  if (Number(order.discountAmount) > 0) line(escPosPad('Discount', '-' + sym + Number(order.discountAmount).toFixed(2), w));
+  line(escPosPad('Tax (' + (Number(order.taxRate) || 0) + '%)', sym + (Number(order.tax) || 0).toFixed(2), w));
+  bold(true); double(true);
+  line(escPosPad('TOTAL', sym + (Number(order.total) || 0).toFixed(2), w));
+  double(false); bold(false);
+  if (payment.method === 'cash') {
+    line(escPosPad('Cash', sym + (Number(payment.tendered) || 0).toFixed(2), w));
+    line(escPosPad('Change', sym + (Number(payment.change) || 0).toFixed(2), w));
+  } else {
+    line(escPosPad('Paid by', paymentLabel(payment.method), w));
+  }
+  if (order.note) {
+    divider();
+    line('Note:');
+    escPosWrap(order.note, w).forEach((l) => line(l));
+  }
+  if (order.refunded) {
+    divider();
+    bold(true); line('*** REFUNDED ***'); bold(false);
+  }
+  divider();
+  center(true);
+  escPosWrap('Thank you!', w).forEach((l) => line(l));
+  escPosWrap(store.footer || '', w).forEach((l) => line(l));
+  center(false);
+  push(0x0A, 0x0A, 0x0A, 0x0A);
+  push(0x1D, 0x56, 0x42, 0x00); // feed + partial cut
+  return new Uint8Array(bytes);
+}
+
+let btPrinterChar = null;
+
+async function getBluetoothPrinter() {
+  if (btPrinterChar) {
+    const device = btPrinterChar.service && btPrinterChar.service.device;
+    if (device && device.gatt && device.gatt.connected) return btPrinterChar;
+    btPrinterChar = null;
+  }
+  const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
+  device.addEventListener('gattserverdisconnected', () => { btPrinterChar = null; });
+  const server = await device.gatt.connect();
+  const services = await server.getPrimaryServices();
+  for (const service of services) {
+    let chars = [];
+    try { chars = await service.getCharacteristics(); } catch (e) { continue; }
+    for (const ch of chars) {
+      if (ch.properties && (ch.properties.write || ch.properties.writeWithoutResponse)) return ch;
+    }
+  }
+  throw new Error('That device has no printer channel. Choose your receipt printer.');
+}
+
+async function writeBluetoothBytes(characteristic, data) {
+  const chunkSize = 20;
+  for (let i = 0; i < data.length; i += chunkSize) {
+    const slice = data.slice(i, i + chunkSize);
+    if (characteristic.properties.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
+      await characteristic.writeValueWithoutResponse(slice);
+    } else {
+      await characteristic.writeValue(slice);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+async function printReceiptBluetooth() {
+  if (!pendingReceipt) return;
+  if (!bluetoothPrintSupported()) {
+    toast('Bluetooth printing is not supported in this browser. Use Print receipt instead.', 'error');
+    return;
+  }
+  toast('Choose your receipt printer…', 'info');
+  try {
+    const characteristic = await getBluetoothPrinter();
+    btPrinterChar = characteristic;
+    const width = Number(state.settings.printerWidth) === 48 ? 48 : 32;
+    await writeBluetoothBytes(characteristic, buildEscPosReceipt(pendingReceipt, width));
+    toast('Receipt sent to the printer', 'success');
+  } catch (err) {
+    if (err && err.name === 'NotFoundError') return; // user cancelled the picker
+    toast(err && err.message ? err.message : 'Could not print. Check the printer is on and nearby.', 'error');
+  }
 }
 
 /* ============================================================
@@ -4817,6 +4982,14 @@ function renderSettingsPage() {
               <textarea class="textarea" id="setFooter" name="receiptFooter" maxlength="240" rows="2">${esc(s.receiptFooter)}</textarea>
               <p class="field-hint">Appears at the bottom of printed receipts.</p>
             </div>
+            <div class="field">
+              <label for="setPrinterWidth">Receipt printer width</label>
+              <select class="select" id="setPrinterWidth" name="printerWidth">
+                <option value="32" ${Number(s.printerWidth) !== 48 ? 'selected' : ''}>58 mm · 32 characters</option>
+                <option value="48" ${Number(s.printerWidth) === 48 ? 'selected' : ''}>80 mm · 48 characters</option>
+              </select>
+              <p class="field-hint">Used when printing straight to a Bluetooth receipt printer. Wi-Fi, USB and AirPrint printers print from the normal dialog.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -4914,6 +5087,7 @@ function saveSettings(form) {
     rielRate: round2(rielRate),
     taxRate: round2(taxRate),
     receiptFooter: String(data.get('receiptFooter') || '').trim(),
+    printerWidth: Number(data.get('printerWidth')) === 48 ? 48 : 32,
     showDemoHints: data.get('showDemoHints') === 'on',
     theme: String(data.get('theme') || state.settings.theme) === 'dark' ? 'dark' : 'light'
   };
@@ -7703,6 +7877,7 @@ function handleDocumentClick(e) {
     case 'confirm-payment': completeSale(); break;
 
     case 'print-receipt': printReceipt(); break;
+    case 'print-bluetooth': printReceiptBluetooth(); break;
     case 'view-order':
       openReceipt(state.orders.find((o) => o.id === el.dataset.id));
       break;
