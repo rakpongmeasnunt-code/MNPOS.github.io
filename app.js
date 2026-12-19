@@ -3701,22 +3701,27 @@ function buildEscPosReceipt(order, width) {
 }
 
 let btPrinterChar = null;
+let btPrinterName = '';
 
 async function getBluetoothPrinter() {
   if (btPrinterChar) {
     const device = btPrinterChar.service && btPrinterChar.service.device;
     if (device && device.gatt && device.gatt.connected) return btPrinterChar;
     btPrinterChar = null;
+    btPrinterName = '';
   }
   const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
-  device.addEventListener('gattserverdisconnected', () => { btPrinterChar = null; });
+  device.addEventListener('gattserverdisconnected', () => { btPrinterChar = null; btPrinterName = ''; });
   const server = await device.gatt.connect();
   const services = await server.getPrimaryServices();
   for (const service of services) {
     let chars = [];
     try { chars = await service.getCharacteristics(); } catch (e) { continue; }
     for (const ch of chars) {
-      if (ch.properties && (ch.properties.write || ch.properties.writeWithoutResponse)) return ch;
+      if (ch.properties && (ch.properties.write || ch.properties.writeWithoutResponse)) {
+        btPrinterName = device.name || 'Bluetooth printer';
+        return ch;
+      }
     }
   }
   throw new Error('That device has no printer channel. Choose your receipt printer.');
@@ -3751,6 +3756,84 @@ async function printReceiptBluetooth() {
   } catch (err) {
     if (err && err.name === 'NotFoundError') return; // user cancelled the picker
     toast(err && err.message ? err.message : 'Could not print. Check the printer is on and nearby.', 'error');
+  }
+}
+
+/* ---------- printer connection (Settings) ---------- */
+function printerStatusHTML() {
+  if (!bluetoothPrintSupported()) {
+    return `<div class="printer-status"><span class="printer-dot"></span><div><strong>Bluetooth not available here</strong><span>Wi-Fi, USB and AirPrint printers print from the normal print dialog.</span></div></div>`;
+  }
+  if (btPrinterChar && btPrinterName) {
+    return `<div class="printer-status connected"><span class="printer-dot"></span><div><strong>${esc(btPrinterName)}</strong><span>Connected for Bluetooth printing</span></div></div>
+      <div class="printer-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="printer-test">${ICONS.print} Test print</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="printer-disconnect">Disconnect</button>
+      </div>`;
+  }
+  return `<div class="printer-status"><span class="printer-dot"></span><div><strong>No printer connected</strong><span>Pair a Bluetooth receipt printer to print receipts directly.</span></div></div>
+    <div class="printer-actions"><button type="button" class="btn btn-soft btn-sm" data-action="printer-connect">${ICONS.plus} Connect printer</button></div>`;
+}
+
+async function connectPrinter() {
+  if (!bluetoothPrintSupported()) { toast('Bluetooth printing is not available in this browser.', 'error'); return; }
+  try {
+    const characteristic = await getBluetoothPrinter();
+    btPrinterChar = characteristic;
+    renderSettingsPage();
+    toast('Printer connected' + (btPrinterName ? ' — ' + btPrinterName : ''), 'success');
+  } catch (err) {
+    if (err && err.name === 'NotFoundError') return;
+    toast(err && err.message ? err.message : 'Could not connect to the printer.', 'error');
+  }
+}
+
+function disconnectPrinter() {
+  const device = btPrinterChar && btPrinterChar.service && btPrinterChar.service.device;
+  if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+  btPrinterChar = null;
+  btPrinterName = '';
+  renderSettingsPage();
+  toast('Printer disconnected', 'info');
+}
+
+function buildEscPosTest(width) {
+  const w = width === 48 ? 48 : 32;
+  const bytes = [];
+  const push = (...b) => bytes.push(...b);
+  const line = (s = '') => {
+    const clean = escPosText(s).slice(0, w);
+    push(...Array.from(clean, (ch) => ch.charCodeAt(0)), 0x0A);
+  };
+  push(0x1B, 0x40);
+  push(0x1B, 0x61, 0x01);
+  push(0x1D, 0x21, 0x11);
+  push(0x1B, 0x45, 0x01);
+  line('MN POS');
+  push(0x1B, 0x45, 0x00);
+  push(0x1D, 0x21, 0x00);
+  line(state.settings.storeName || 'MN Store');
+  push(0x1B, 0x61, 0x00);
+  line('-'.repeat(w));
+  line('Printer connected!');
+  line('Paper: ' + (w === 48 ? '80 mm' : '58 mm') + ' (' + w + ' chars)');
+  line(formatDate(new Date().toISOString()) + ' ' + formatTime(new Date().toISOString()));
+  line('-'.repeat(w));
+  line('');
+  line('');
+  push(0x0A, 0x0A, 0x0A);
+  push(0x1D, 0x56, 0x42, 0x00);
+  return new Uint8Array(bytes);
+}
+
+async function testPrint() {
+  if (!btPrinterChar) { toast('Connect a printer first.', 'error'); return; }
+  try {
+    const width = Number(state.settings.printerWidth) === 48 ? 48 : 32;
+    await writeBluetoothBytes(btPrinterChar, buildEscPosTest(width));
+    toast('Test page sent to the printer', 'success');
+  } catch (err) {
+    toast(err && err.message ? err.message : 'Could not print the test page.', 'error');
   }
 }
 
@@ -4989,6 +5072,10 @@ function renderSettingsPage() {
                 <option value="48" ${Number(s.printerWidth) === 48 ? 'selected' : ''}>80 mm · 48 characters</option>
               </select>
               <p class="field-hint">Used when printing straight to a Bluetooth receipt printer. Wi-Fi, USB and AirPrint printers print from the normal dialog.</p>
+            </div>
+            <div class="field">
+              <label>Bluetooth receipt printer</label>
+              <div id="printerStatus">${printerStatusHTML()}</div>
             </div>
           </div>
         </div>
@@ -7878,6 +7965,9 @@ function handleDocumentClick(e) {
 
     case 'print-receipt': printReceipt(); break;
     case 'print-bluetooth': printReceiptBluetooth(); break;
+    case 'printer-connect': connectPrinter(); break;
+    case 'printer-disconnect': disconnectPrinter(); break;
+    case 'printer-test': testPrint(); break;
     case 'view-order':
       openReceipt(state.orders.find((o) => o.id === el.dataset.id));
       break;
