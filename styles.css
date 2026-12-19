@@ -1102,6 +1102,30 @@ svg { flex: none; }
   padding: 22px 20px; border-radius: 6px; box-shadow: 0 10px 30px rgba(18,23,45,.12);
   font-family: var(--font); font-size: 11px; position: relative; overflow: hidden;
 }
+/* Receipt layout options (Settings → Receipt layout) */
+.receipt-layout-compact { padding: 14px 12px; font-size: 10px; }
+.receipt-layout-compact .receipt-brand { padding-bottom: 9px; }
+.receipt-layout-compact .receipt-logo { width: 28px; height: 28px; border-radius: 8px; font-size: 12px; margin-bottom: 5px; }
+.receipt-layout-compact .receipt-brand h3 { font-size: 13px; }
+.receipt-layout-compact .receipt-meta { padding: 8px 0; font-size: 8.5px; }
+.receipt-layout-compact .receipt-lines { padding: 8px 0; gap: 4px; }
+.receipt-layout-compact .receipt-line,
+.receipt-layout-compact .receipt-total-row { font-size: 9.5px; }
+.receipt-layout-compact .receipt-totals { padding: 7px 0; gap: 3px; }
+.receipt-layout-compact .receipt-total-row.grand { font-size: 12.5px; margin-top: 3px; padding-top: 5px; }
+.receipt-layout-compact .receipt-pay { padding: 7px 0; font-size: 9px; }
+.receipt-layout-compact .receipt-foot { padding-top: 9px; font-size: 8.5px; }
+.receipt-layout-compact .receipt-foot .rf-thanks { display: none; }
+.receipt-layout-compact .receipt-note { margin-top: 6px; padding: 6px 8px; }
+.receipt-layout-detailed .receipt-lines { gap: 9px; }
+.receipt-layout-detailed .receipt-line { font-size: 11px; }
+.receipt-layout-detailed .receipt-total-row { font-size: 11px; }
+.rl-unit { color: #8a91a6; font-size: 9px; }
+.receipt-preview {
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2);
+  padding: 14px; max-height: 460px; overflow: auto;
+}
+.receipt-preview .receipt-paper { box-shadow: 0 6px 18px rgba(18,23,45,.08); }
 .receipt-brand { text-align: center; padding-bottom: 14px; border-bottom: 1.5px dashed #d8dbe6; }
 .receipt-logo { width: 38px; height: 38px; border-radius: 11px; margin: 0 auto 8px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, #5b5bf0, #a855f7); font-weight: 800; font-size: 16px; }
 .receipt-logo.has-photo { overflow: hidden; background: #fff; }
