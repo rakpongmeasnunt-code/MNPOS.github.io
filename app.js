@@ -346,8 +346,10 @@ function seedState() {
     P('prd_cookies', 'Cookies', 'cat_snacks', 2.50, 25, 'SNK-03', '🍪', '#d97706'),
     P('prd_popcorn', 'Popcorn', 'cat_snacks', 3.00, 22, 'SNK-04', '🍿', '#ca8a04')
   ];
-  const staffById = Object.fromEntries(staff.map((s) => [s.id, s]));
-  const productById = Object.fromEntries(products.map((p) => [p.id, p]));
+  const staffById = {};
+  staff.forEach((s) => { staffById[s.id] = s; });
+  const productById = {};
+  products.forEach((p) => { productById[p.id] = p; });
   const specs = [
     { mins: 45, staffId: 'stf_sam', method: 'card', items: [['prd_latte', 1], ['prd_croissant', 1]] },
     { mins: 130, staffId: 'stf_jordan', method: 'cash', items: [['prd_club', 1], ['prd_cola', 1]] },
@@ -1013,8 +1015,9 @@ function applyAuthData(data, email) {
 }
 
 async function cloudHttp(path, opts = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeout || CLOUD_TIMEOUT_MS);
+  // AbortController is missing on very old browsers; the request still works without it.
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), opts.timeout || CLOUD_TIMEOUT_MS) : null;
   try {
     const headers = Object.assign({ apikey: CLOUD_KEY }, opts.headers || {});
     if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
@@ -1024,7 +1027,7 @@ async function cloudHttp(path, opts = {}) {
       headers,
       body: opts.body,
       cache: 'no-store',
-      signal: controller.signal
+      signal: controller ? controller.signal : undefined
     });
     const text = await res.text();
     let data = null;
@@ -3578,6 +3581,9 @@ function receiptHTML(order, opts = {}) {
       ${payment.method === 'cash'
         ? `<div class="rp-row"><span>Cash received</span><b>${money(payment.tendered, sym)}</b></div><div class="rp-row"><span>Change</span><b>${money(payment.change, sym)}</b></div>`
         : `<div class="rp-row"><span>Payment method</span><b>${esc(paymentLabel(payment.method))}</b></div>`}
+      ${Array.isArray(order.edits) && order.edits.length
+        ? `<div class="rp-row"><span>Edited ${esc(formatDateTime(order.edits[order.edits.length - 1].at))}</span><b>${esc(order.edits[order.edits.length - 1].by ? order.edits[order.edits.length - 1].by.name : 'Head manager')}</b></div>`
+        : ''}
       ${order.refunded ? `<div class="rp-row"><span>Refunded</span><b>${esc(order.refundedAt ? formatDateTime(order.refundedAt) : 'Yes')}</b></div>` : ''}
     </div>
     <div class="receipt-foot">
@@ -3637,6 +3643,7 @@ function openReceipt(order, opts = {}) {
   const actions = `
     <div class="receipt-actions">
       <button class="btn btn-ghost" data-action="print-receipt" title="Print to any printer set up on this device (Wi-Fi, USB or AirPrint)">${ICONS.print} Print receipt</button>
+      ${isHeadManager() && !order.refunded ? `<button class="btn btn-ghost" data-action="edit-order" data-id="${esc(order.id)}">${ICONS.edit} Edit order</button>` : ''}
       ${bluetoothPrintSupported() ? `<button class="btn btn-ghost" data-action="print-bluetooth" title="Send the receipt directly to a Bluetooth receipt printer">${ICONS.print} Bluetooth</button>` : ''}
       ${!opts.afterSale && !order.refunded ? `<button class="btn btn-danger" data-action="refund-order" data-id="${esc(order.id)}">${ICONS.refund} Refund</button>` : ''}
       <button class="btn btn-primary" data-action="close-modal">${opts.afterSale ? 'New sale' : 'Close'}</button>
@@ -4046,10 +4053,11 @@ function renderOrdersBody() {
             <td>${esc(order.staff ? order.staff.name : '—')}</td>
             <td><span class="pay-pill">${paymentIcon(order.payment && order.payment.method)}${esc(paymentLabel(order.payment && order.payment.method))}</span></td>
             <td class="cell-strong">${money(order.total, order.currency)}</td>
-            <td><span class="badge ${order.refunded ? 'badge-refunded' : 'badge-paid'}">${order.refunded ? 'Refunded' : 'Paid'}</span></td>
+            <td><span class="badge ${order.refunded ? 'badge-refunded' : 'badge-paid'}">${order.refunded ? 'Refunded' : 'Paid'}</span>${Array.isArray(order.edits) && order.edits.length ? `<span class="badge badge-edited" title="Edited ${esc(formatDateTime(order.edits[order.edits.length - 1].at))}">Edited</span>` : ''}</td>
             <td>
               <div class="row-actions">
                 <button class="row-btn" data-action="view-order" data-id="${esc(order.id)}" title="View receipt">${ICONS.eye}</button>
+                ${isHeadManager() && !order.refunded ? `<button class="row-btn" data-action="edit-order" data-id="${esc(order.id)}" title="Edit order">${ICONS.edit}</button>` : ''}
                 ${!order.refunded ? `<button class="row-btn danger" data-action="refund-order" data-id="${esc(order.id)}" title="Refund order">${ICONS.refund}</button>` : ''}
               </div>
             </td>
@@ -4114,6 +4122,161 @@ function doRefund(orderId) {
   if (!$('#modalRoot').hidden) closeModal();
   if (currentView === 'orders') renderOrdersBody();
   toast(cloudConnected ? 'Refund queued — syncing with the shared store…' : 'Order #' + order.number + ' refunded', 'success');
+}
+
+function orderEditSummary(before, after, sym) {
+  const parts = [];
+  if (Number(before.total) !== Number(after.total)) parts.push(money(before.total, sym) + ' → ' + money(after.total, sym));
+  const beforeQty = (before.items || []).reduce((s, i) => s + i.qty, 0);
+  const afterQty = (after.items || []).reduce((s, i) => s + i.qty, 0);
+  if (beforeQty !== afterQty) parts.push(beforeQty + ' → ' + afterQty + ' items');
+  const beforeMethod = before.payment && before.payment.method;
+  const afterMethod = after.payment && after.payment.method;
+  if (beforeMethod && afterMethod && beforeMethod !== afterMethod) {
+    parts.push(paymentLabel(beforeMethod) + ' → ' + paymentLabel(afterMethod));
+  }
+  if ((before.note || '') !== (after.note || '')) parts.push('note changed');
+  return parts.length ? parts.join(' · ') : 'no visible change';
+}
+
+function openOrderEditModal(orderId) {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) { toast('That order no longer exists.', 'error'); return; }
+  if (order.refunded) { toast('Refunded orders cannot be edited.', 'error'); return; }
+  const sym = order.currency || state.settings.currency || '$';
+  const payment = order.payment || { method: 'card' };
+  const edits = Array.isArray(order.edits) ? order.edits.slice().reverse() : [];
+  openModal(modalShell('Edit order #' + order.number, `
+    <form data-form="order-edit" data-id="${esc(order.id)}" autocomplete="off">
+      <div class="modal-body">
+        <div class="form-stack">
+          <p class="field-hint" style="margin:0">Changes are saved with the date, time and your name, and the original order is kept in the edit history. Set a quantity to 0 to remove an item.</p>
+          <div class="field">
+            <label>Items</label>
+            <div class="order-edit-items">
+              ${order.items.map((item, i) => `<div class="order-edit-item">
+                <span class="oe-name">${esc(orderItemLabel(item))}<small>${money(item.price, sym)} each</small></span>
+                <input class="input oe-qty" name="qty_${i}" type="number" inputmode="numeric" min="0" max="999" step="1" value="${item.qty}" aria-label="Quantity for ${esc(orderItemLabel(item))}" />
+              </div>`).join('')}
+            </div>
+          </div>
+          <div class="field">
+            <label for="orderEditMethod">Payment method</label>
+            <select class="select" id="orderEditMethod" name="method">
+              <option value="cash" ${payment.method === 'cash' ? 'selected' : ''}>Cash</option>
+              <option value="aba" ${payment.method === 'aba' ? 'selected' : ''}>ABA</option>
+              <option value="card" ${payment.method === 'card' ? 'selected' : ''}>Card</option>
+            </select>
+            <p class="field-hint" style="margin:0">Switch a cash payment to ABA (or back) if it was recorded wrong.</p>
+          </div>
+          <div class="field">
+            <label for="orderEditNote">Order note</label>
+            <textarea class="textarea" id="orderEditNote" name="note" rows="2" maxlength="200" placeholder="No note">${esc(order.note || '')}</textarea>
+          </div>
+          <p class="form-error" id="orderEditError"></p>
+          ${edits.length ? `<div class="field">
+            <label>Edit history <span class="field-hint" style="font-weight:400">(original order kept)</span></label>
+            <div class="order-edit-history">
+              ${edits.map((e) => `<div class="oe-history-row">
+                <strong>${esc(e.by ? e.by.name : 'Head manager')}</strong>
+                <span>${esc(formatDateTime(e.at))}</span>
+                <small>${esc(orderEditSummary(e.before || {}, e.after || {}, sym))}</small>
+              </div>`).join('')}
+            </div>
+          </div>` : ''}
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.check} Save changes</button>
+      </div>
+    </form>`), 'modal-md');
+}
+
+function saveOrderEdit(form) {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const order = state.orders.find((o) => o.id === form.dataset.id);
+  const error = $('#orderEditError');
+  if (!order) { closeModal(); toast('Order not found.', 'error'); return; }
+  if (order.refunded) { closeModal(); toast('Refunded orders cannot be edited.', 'error'); return; }
+  const fd = new FormData(form);
+  const items = [];
+  let invalid = false;
+  order.items.forEach((item, i) => {
+    const qty = Math.floor(Number(fd.get('qty_' + i)));
+    if (!Number.isFinite(qty) || qty < 0 || qty > 999) { invalid = true; return; }
+    if (qty > 0) items.push({ ...item, qty });
+  });
+  if (invalid) { if (error) error.textContent = 'Enter quantities between 0 and 999.'; return; }
+  if (!items.length) { if (error) error.textContent = 'An order needs at least one item.'; return; }
+
+  const note = String(fd.get('note') || '').trim().slice(0, 200);
+  const subtotal = round2(items.reduce((sum, item) => sum + item.price * item.qty, 0));
+  let discountAmount = 0;
+  if (order.discount && Number(order.discount.value) > 0) {
+    discountAmount = order.discount.type === 'percent'
+      ? round2(subtotal * Number(order.discount.value) / 100)
+      : Math.min(subtotal, Number(order.discount.value) || 0);
+  }
+  const taxable = round2(Math.max(0, subtotal - discountAmount));
+  const tax = round2(taxable * (Number(order.taxRate) || 0) / 100);
+  const total = round2(taxable + tax);
+  const payment = order.payment || {};
+  const methodRaw = String(fd.get('method') || payment.method || 'cash');
+  const method = ['cash', 'aba', 'card'].includes(methodRaw) ? methodRaw : 'cash';
+  let nextPayment;
+  if (method === 'cash') {
+    const tendered = payment.method === 'cash' ? Number(payment.tendered || 0) : total;
+    if (total > tendered + 0.005) {
+      if (error) error.textContent = 'The new total (' + money(total, order.currency) + ') is more than the cash received (' + money(tendered, order.currency) + '). Reduce the quantities or choose ABA.';
+      return;
+    }
+    nextPayment = { method: 'cash', tendered: round2(tendered), change: round2(tendered - total) };
+  } else {
+    nextPayment = { method };
+  }
+  const before = {
+    items: jsonClone(order.items), subtotal: order.subtotal, discountAmount: order.discountAmount,
+    tax: order.tax, total: order.total, note: order.note || '', payment: jsonClone(payment)
+  };
+  const after = { items: jsonClone(items), subtotal, discountAmount, tax, total, note, payment: jsonClone(nextPayment) };
+  if (JSON.stringify(before) === JSON.stringify(after)) {
+    closeModal();
+    toast('No changes to save', 'info');
+    return;
+  }
+
+  // Give back stock for removed units and take stock for added ones.
+  const oldNeeded = new Map();
+  order.items.forEach((item) => oldNeeded.set(item.productId, (oldNeeded.get(item.productId) || 0) + item.qty));
+  const newNeeded = new Map();
+  items.forEach((item) => newNeeded.set(item.productId, (newNeeded.get(item.productId) || 0) + item.qty));
+  new Set([...oldNeeded.keys(), ...newNeeded.keys()]).forEach((pid) => {
+    const p = getProduct(pid);
+    if (!p || p.stock === null || p.stock === undefined) return;
+    const delta = (oldNeeded.get(pid) || 0) - (newNeeded.get(pid) || 0);
+    if (delta) p.stock = Math.max(0, Number(p.stock) + delta);
+  });
+
+  order.items = items;
+  order.subtotal = subtotal;
+  order.discountAmount = discountAmount;
+  order.tax = tax;
+  order.total = total;
+  order.note = note;
+  order.payment = nextPayment;
+  order.editedAt = new Date().toISOString();
+  order.editedBy = { id: session.staff.id, name: session.staff.name };
+  if (!Array.isArray(order.edits)) order.edits = [];
+  order.edits.push({ at: order.editedAt, by: order.editedBy, before, after });
+  if (order.edits.length > 50) order.edits = order.edits.slice(-50);
+
+  persistState();
+  pendingReceipt = null;
+  closeModal();
+  if (currentView === 'orders') renderOrdersPage();
+  toast('Order #' + order.number + ' updated', 'success');
 }
 
 function openManagerPin(reason, onSuccess) {
@@ -5298,6 +5461,17 @@ function exportBackup() {
   toast('Backup downloaded', 'success');
 }
 
+function readFileText(file) {
+  // File.text() is missing on old Safari.
+  if (file && typeof file.text === 'function') return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the file.'));
+    reader.readAsText(file);
+  });
+}
+
 async function handleImportFile(event) {
   const input = event.target;
   const file = input.files && input.files[0];
@@ -5305,7 +5479,7 @@ async function handleImportFile(event) {
   if (!file) return;
   let parsed;
   try {
-    parsed = JSON.parse(await file.text());
+    parsed = JSON.parse(await readFileText(file));
   } catch (err) {
     toast('That file is not valid JSON.', 'error');
     return;
@@ -8067,6 +8241,7 @@ function handleDocumentClick(e) {
 
     case 'print-receipt': printReceipt(); break;
     case 'print-bluetooth': printReceiptBluetooth(); break;
+    case 'edit-order': openOrderEditModal(el.dataset.id); break;
     case 'printer-connect': connectPrinter(); break;
     case 'printer-disconnect': disconnectPrinter(); break;
     case 'printer-test': testPrint(); break;
@@ -8263,6 +8438,7 @@ function handleDocumentSubmit(e) {
   else if (type === 'checklist-item') saveChecklistItem(form);
   else if (type === 'attendance-review') saveAttendanceReview(form);
   else if (type === 'hold-order') saveHeldOrder(form);
+  else if (type === 'order-edit') saveOrderEdit(form);
   else if (type === 'expense') saveExpense(form);
   else if (type === 'salary') saveSalary(form);
 }
