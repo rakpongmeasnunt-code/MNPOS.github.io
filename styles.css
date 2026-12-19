@@ -1,5 +1,5 @@
 /* ============================================================
-   MN POS — styles
+   MN POS â€” styles
    ============================================================ */
 :root {
   --bg: #f3f5fa;
@@ -179,16 +179,16 @@ svg { flex: none; }
    LOGIN
    ============================================================ */
 .login {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100;
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(420px, .85fr);
   background: #070a14; color: #f2f4ff; overflow: hidden;
 }
-.login-decor { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.login-decor { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; overflow: hidden; }
 .login-decor .blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .55; }
 .blob-a { width: 620px; height: 620px; left: -160px; top: -180px; background: radial-gradient(circle, rgba(91, 92, 240, .55), transparent 65%); animation: drift 18s ease-in-out infinite alternate; }
 .blob-b { width: 540px; height: 540px; right: 18%; bottom: -220px; background: radial-gradient(circle, rgba(14, 165, 165, .35), transparent 65%); animation: drift 22s ease-in-out infinite alternate-reverse; }
 .grid-lines {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
   background-size: 52px 52px;
   mask-image: radial-gradient(ellipse 70% 75% at 35% 40%, #000 10%, transparent 75%);
@@ -243,7 +243,7 @@ svg { flex: none; }
 .float-card.float-sales { animation-delay: -3.5s; }
 @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 .float-dot { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, rgba(124,124,255,.3), rgba(236,72,153,.2)); border: 1px solid rgba(255,255,255,.1); position: relative; }
-.float-dot::after { content: ""; position: absolute; inset: 13px; border-radius: 5px; border: 1.5px solid #b1b2ff; border-bottom-width: 4px; }
+.float-dot::after { content: ""; position: absolute; top: 13px; right: 13px; bottom: 13px; left: 13px; border-radius: 5px; border: 1.5px solid #b1b2ff; border-bottom-width: 4px; }
 .float-card div:nth-child(2) { display: flex; flex-direction: column; gap: 2px; }
 .float-card strong { font-size: 13px; color: #fff; font-weight: 600; }
 .float-card span { font-size: 11.5px; color: rgba(235, 238, 255, .55); }
@@ -313,6 +313,7 @@ svg { flex: none; }
    ============================================================ */
 .app {
   display: grid; grid-template-columns: 224px minmax(0, 1fr);
+  height: 100vh; overflow: hidden;
   height: 100dvh; overflow: hidden;
 }
 .sidebar {
@@ -322,7 +323,7 @@ svg { flex: none; }
   border-right: 1px solid rgba(255,255,255,.05);
 }
 .sidebar::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none;
   background: radial-gradient(340px 200px at 10% 0%, rgba(124,124,255,.16), transparent 75%);
 }
 .brand { position: relative; display: flex; align-items: center; gap: 12px; padding: 2px 10px 24px; }
@@ -604,7 +605,7 @@ svg { flex: none; }
   transition: transform .12s ease, filter .18s ease, opacity .18s;
 }
 .charge-btn::after {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.16) 45%, transparent 70%);
   transform: translateX(-120%);
 }
@@ -760,15 +761,15 @@ svg { flex: none; }
 .chart-label { font-size: 8.5px; color: var(--text-3); white-space: nowrap; height: 11px; line-height: 11px; font-weight: 500; }
 .chart-label.hide { visibility: hidden; }
 .chart-bar:hover::after { content: attr(data-value); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: #0f1428; color: #fff; font-size: 9.5px; padding: 4px 7px; border-radius: 5px; white-space: nowrap; z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-.chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11.5px; color: var(--text-3); background: color-mix(in srgb, var(--surface) 60%, transparent); border-radius: 8px; }
+.chart-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; font-size: 11.5px; color: var(--text-3); background: color-mix(in srgb, var(--surface) 60%, transparent); border-radius: 8px; }
 .donut-wrap { display: flex; align-items: center; gap: 20px; padding: 4px 0 6px; }
 .donut {
   width: 132px; height: 132px; border-radius: 50%; flex: none; position: relative;
   background: conic-gradient(var(--accent) 0 50%, var(--teal) 50% 100%);
   transition: background .3s; box-shadow: inset 0 0 0 1px rgba(0,0,0,.03);
 }
-.donut::after { content: ""; position: absolute; inset: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
-.donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1; line-height: 1.2; }
+.donut::after { content: ""; position: absolute; top: 22px; right: 22px; bottom: 22px; left: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.donut-center { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1; line-height: 1.2; }
 .donut-center span { font-size: 9.5px; color: var(--text-3); font-weight: 550; }
 .donut-center strong { font-size: 16px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .legend { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; }
@@ -872,12 +873,13 @@ svg { flex: none; }
    MODALS
    ============================================================ */
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
   padding: 20px; background: rgba(6, 9, 18, .58); backdrop-filter: blur(5px);
   animation: fadeIn .16s ease;
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .modal-card {
+  width: 100%; max-width: 540px; max-height: calc(100vh - 40px);
   width: 100%; max-width: 540px; max-height: calc(100dvh - 40px);
   background: var(--surface); border: 1px solid var(--border); border-radius: 22px;
   box-shadow: 0 40px 100px rgba(0, 0, 0, .35); overflow-y: auto; position: relative;
@@ -1102,7 +1104,7 @@ svg { flex: none; }
   padding: 22px 20px; border-radius: 6px; box-shadow: 0 10px 30px rgba(18,23,45,.12);
   font-family: var(--font); font-size: 11px; position: relative; overflow: hidden;
 }
-/* Receipt layout options (Settings → Receipt layout) */
+/* Receipt layout options (Settings â†’ Receipt layout) */
 .receipt-layout-compact { padding: 14px 12px; font-size: 10px; }
 .receipt-layout-compact .receipt-brand { padding-bottom: 9px; }
 .receipt-layout-compact .receipt-logo { width: 28px; height: 28px; border-radius: 8px; font-size: 12px; margin-bottom: 5px; }
@@ -1152,7 +1154,7 @@ svg { flex: none; }
 .receipt-foot { padding-top: 14px; text-align: center; font-size: 9.5px; color: #7c849c; line-height: 1.65; white-space: pre-line; }
 .receipt-foot .rf-thanks { color: #14172a; font-size: 11px; font-weight: 650; margin-bottom: 3px; }
 .receipt-refunded {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(255,255,255,.55); z-index: 2;
 }
 .receipt-refunded span {
@@ -1560,6 +1562,7 @@ svg { flex: none; }
 }
 @media (max-width: 960px) {
   body { overflow: hidden; }
+  .app { display: block; height: 100vh; }
   .app { display: block; height: 100dvh; }
   .sidebar {
     position: fixed; left: 0; right: 0; bottom: 0; height: 64px; width: auto;
@@ -1575,6 +1578,7 @@ svg { flex: none; }
   .nav-btn.active { background: rgba(255,255,255,.09); box-shadow: none; }
   .nav-btn.active::before { display: none; }
   .nav-btn span { display: block; font-size: 8px; letter-spacing: 0; white-space: nowrap; }
+  .main { height: calc(100vh - 64px); }
   .main { height: calc(100dvh - 64px); }
   .topbar { height: 64px; padding: 0 14px; gap: 10px; }
   .topbar h1 { font-size: 17px; }
@@ -1600,7 +1604,7 @@ svg { flex: none; }
   }
   .cart.open { transform: none; }
   .cart-close { display: flex; }
-  .cart-backdrop { display: block; position: fixed; inset: 0 0 64px 0; background: rgba(6,9,18,.5); z-index: 85; opacity: 0; pointer-events: none; transition: opacity .22s; }
+  .cart-backdrop { display: block; position: fixed; top: 0; right: 0; bottom: 64px; left: 0; background: rgba(6,9,18,.5); z-index: 85; opacity: 0; pointer-events: none; transition: opacity .22s; }
   .cart-backdrop.show { opacity: 1; pointer-events: auto; }
   .cart-fab {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1633,6 +1637,7 @@ svg { flex: none; }
   .staff-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
   .search-sm { min-width: 0; flex: 1; }
   .modal-backdrop { padding: 10px; align-items: flex-end; }
+  .modal-card { max-height: calc(100vh - 20px); border-radius: 20px; }
   .modal-card { max-height: calc(100dvh - 20px); border-radius: 20px; }
   .pay-content { grid-template-columns: 1fr; gap: 14px; padding: 14px 18px 18px; }
   .pay-summary { padding: 0 0 14px; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -1648,6 +1653,7 @@ svg { flex: none; }
   .login-decor .blob { opacity: .4; }
   .login-brand { min-height: auto; padding: 26px 22px 0; }
   .login-hero, .login-floats, .login-local { display: none; }
+  .login-right { min-height: calc(100vh - 100px); padding: 22px 16px 34px; border-left: 0; background: none; align-items: flex-start; }
   .login-right { min-height: calc(100dvh - 100px); padding: 22px 16px 34px; border-left: 0; background: none; align-items: flex-start; }
   .login-card { max-width: 400px; padding: 24px; margin: 0 auto; }
   .login-keypad button { height: 54px; }
@@ -1668,7 +1674,7 @@ svg { flex: none; }
   .data-table td { padding: 10px 12px; }
   .donut-wrap { gap: 14px; }
   .donut { width: 110px; height: 110px; }
-  .donut::after { inset: 18px; }
+  .donut::after { top: 18px; right: 18px; bottom: 18px; left: 18px; }
   .reports-grid .card-head { flex-direction: column; }
   .chart-total { text-align: left; }
   .bar-chart { height: 140px; }
@@ -1778,6 +1784,7 @@ svg { flex: none; }
   .pin-dots span { width: 13px; height: 13px; }
   .cart { width: 100vw; border-radius: 0; }
   .modal-backdrop { padding: 0; }
+  .modal-card { max-height: 100vh; border-radius: 20px 20px 0 0; }
   .modal-card { max-height: 100dvh; border-radius: 20px 20px 0 0; }
   .daily-banner { padding: 14px; }
   .phase-card, .cup-card { padding: 14px; }
@@ -1850,9 +1857,10 @@ button, [role="button"], a, input, select, textarea, summary { touch-action: man
     padding-left: max(8px, env(safe-area-inset-left));
     padding-right: max(8px, env(safe-area-inset-right));
   }
+  .main { height: calc(100vh - 64px - env(safe-area-inset-bottom)); }
   .main { height: calc(100dvh - 64px - env(safe-area-inset-bottom)); }
   .cart { bottom: calc(64px + env(safe-area-inset-bottom)); }
-  .cart-backdrop { inset: 0 0 calc(64px + env(safe-area-inset-bottom)) 0; }
+  .cart-backdrop { top: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); left: 0; }
   .cart-fab { bottom: calc(76px + env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); }
   .toasts { bottom: calc(140px + env(safe-area-inset-bottom)); }
   .nav-btn.active {
@@ -1883,17 +1891,18 @@ button, [role="button"], a, input, select, textarea, summary { touch-action: man
   .topbar { height: 70px; padding: 0 20px; }
   .topbar h1 { font-size: 19px; }
   .sidebar { height: 70px; }
+  .main { height: calc(100vh - 70px); }
   .main { height: calc(100dvh - 70px); }
   .nav-btn svg { width: 22px; height: 22px; }
   .nav-btn span { font-size: 9.5px; }
   .cart { bottom: 70px; }
-  .cart-backdrop { inset: 0 0 70px 0; }
+  .cart-backdrop { top: 0; right: 0; bottom: 70px; left: 0; }
   .cart-fab { bottom: 84px; }
   .toasts { bottom: 150px; }
 }
 
 /* ============================================================
-   SIDE MENU (phones / tablets) — a desktop-style drawer
+   SIDE MENU (phones / tablets) â€” a desktop-style drawer
    ============================================================ */
 .menu-btn { display: none; }
 body.menu-open { overflow: hidden; }
@@ -1903,9 +1912,9 @@ body.menu-open { overflow: hidden; }
   .topbar-left { flex: 1; min-width: 0; }
 }
 
-.side-drawer { position: fixed; inset: 0; z-index: 130; }
+.side-drawer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 130; }
 .side-drawer-backdrop {
-  position: absolute; inset: 0; background: rgba(6, 9, 18, .55);
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(6, 9, 18, .55);
   opacity: 0; transition: opacity .24s ease; backdrop-filter: blur(2px);
 }
 .side-drawer.open .side-drawer-backdrop { opacity: 1; }
@@ -1984,7 +1993,7 @@ body.menu-open { overflow: hidden; }
    SHARED STORE (cloud) SCREEN
    ============================================================ */
 .cloud-screen {
-  position: fixed; inset: 0; z-index: 90;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90;
   display: flex; align-items: center; justify-content: center;
   padding: 24px;
   background:
@@ -1993,7 +2002,7 @@ body.menu-open { overflow: hidden; }
     var(--bg);
   overflow: auto;
 }
-.cloud-decor { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cloud-decor { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; overflow: hidden; }
 .cloud-decor .blob { position: absolute; border-radius: 50%; filter: blur(110px); opacity: .4; }
 .cloud-card {
   position: relative; z-index: 2; width: 100%; max-width: 420px;
@@ -2036,7 +2045,7 @@ body.menu-open { overflow: hidden; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ============================================================
-   SHARED STORE — SETTINGS PANEL
+   SHARED STORE â€” SETTINGS PANEL
    ============================================================ */
 .cloud-status-card { margin-bottom: 15px; }
 .cloud-status { display: flex; align-items: center; gap: 12px; }
@@ -2122,6 +2131,19 @@ label.expense-method-choice:has(input:checked) {
 }
 
 .receipt-print-hint { margin: 9px 2px 0; text-align: center; font-size: 10.5px; line-height: 1.45; color: var(--text-3); }
+
+/* Order editing (head manager) */
+.badge-edited { background: var(--warning-soft); color: var(--warning); margin-left: 5px; }
+.order-edit-items { display: flex; flex-direction: column; gap: 8px; }
+.order-edit-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.oe-name { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; color: var(--text); min-width: 0; }
+.oe-name small { font-size: 10.5px; color: var(--text-3); font-weight: 500; }
+.oe-qty { width: 76px; flex: none; text-align: center; }
+.order-edit-history { display: flex; flex-direction: column; gap: 7px; max-height: 180px; overflow-y: auto; }
+.oe-history-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.oe-history-row strong { font-size: 11.5px; font-weight: 650; color: var(--text); }
+.oe-history-row span { font-size: 10.5px; color: var(--text-3); }
+.oe-history-row small { flex-basis: 100%; font-size: 10.5px; color: var(--text-2); }
 
 /* Bluetooth printer connection (Settings) */
 .printer-status {
