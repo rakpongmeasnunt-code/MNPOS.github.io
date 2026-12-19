@@ -106,7 +106,7 @@ const ICONS = {
 /* ---------- tiny helpers ---------- */
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const uid = (prefix) => prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
@@ -199,6 +199,8 @@ function defaultSettings() {
     rielRate: 0,
     rielSymbol: '៛',
     printerWidth: 32,
+    receiptLayout: 'standard',
+    receiptShowLogo: true,
     taxRate: 8.5,
     receiptFooter: 'Thank you for visiting!\nSee you again soon.',
     showDemoHints: true,
@@ -555,11 +557,13 @@ function normalizeCups(raw) {
   const openingLarge = parseWholeNumber(raw.openingLarge);
   if (openingSmall === null || openingLarge === null) return null;
   // Older records predate the hot-cup counter: treat it as zero.
-  const openingHot = parseWholeNumber(raw.openingHot) ?? 0;
+  const openingHotRaw = parseWholeNumber(raw.openingHot);
+  const openingHot = openingHotRaw === null ? 0 : openingHotRaw;
   const closingSmall = parseWholeNumber(raw.closingSmall);
   const closingLarge = parseWholeNumber(raw.closingLarge);
   const closed = closingSmall !== null && closingLarge !== null;
-  const closingHot = closed ? (parseWholeNumber(raw.closingHot) ?? 0) : null;
+  const closingHotRaw = parseWholeNumber(raw.closingHot);
+  const closingHot = closed ? (closingHotRaw === null ? 0 : closingHotRaw) : null;
   const log = Array.isArray(raw.log) ? raw.log.map((entry) => {
     if (!entry || typeof entry !== 'object') return null;
     const text = String(entry.text || '').trim().slice(0, 220);
@@ -802,6 +806,10 @@ function normalizeState(raw) {
   data.settings.rielRate = clamp(Number(data.settings.rielRate) || 0, 0, 999999);
   data.settings.rielSymbol = String(data.settings.rielSymbol || '៛').trim().replace(/[<>&"']/g, '').slice(0, 4) || '៛';
   data.settings.printerWidth = Number(data.settings.printerWidth) === 48 ? 48 : 32;
+  data.settings.receiptLayout = ['compact', 'detailed'].includes(data.settings.receiptLayout) ? data.settings.receiptLayout : 'standard';
+  data.settings.receiptShowLogo = data.settings.receiptShowLogo === undefined || data.settings.receiptShowLogo === null
+    ? true
+    : Boolean(data.settings.receiptShowLogo);
   const logo = cleanProductPhoto(data.settings.logo);
   if (logo) data.settings.logo = logo; else delete data.settings.logo;
   const appLogo = cleanProductPhoto(data.settings.appLogo);
@@ -1778,11 +1786,14 @@ function applyBranding() {
     link.setAttribute('href', logo || link.dataset.original);
   });
   let apple = document.querySelector('link[rel="apple-touch-icon"]');
-  if (logo) {
-    if (!apple) { apple = document.createElement('link'); apple.rel = 'apple-touch-icon'; document.head.appendChild(apple); }
-    apple.setAttribute('href', logo);
-  } else if (apple) {
-    apple.remove();
+  if (!apple && logo) {
+    apple = document.createElement('link');
+    apple.rel = 'apple-touch-icon';
+    document.head.appendChild(apple);
+  }
+  if (apple) {
+    if (!apple.dataset.original) apple.dataset.original = apple.getAttribute('href') || 'icon-180.png';
+    apple.setAttribute('href', logo || apple.dataset.original);
   }
 }
 
@@ -2511,6 +2522,8 @@ function bindEvents() {
   $('#importFile').addEventListener('change', handleImportFile);
   const menuBtn = $('#menuBtn');
   if (menuBtn) menuBtn.addEventListener('click', openSideMenu);
+  const printerBtn = $('#printerBtn');
+  if (printerBtn) printerBtn.addEventListener('click', openPrinterModal);
   const drawerBackdrop = $('#sideDrawerBackdrop');
   if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeSideMenu);
   const drawerClose = $('#sideDrawerClose');
@@ -3527,16 +3540,20 @@ function completeSale() {
 /* ============================================================
    RECEIPTS
    ============================================================ */
-function receiptHTML(order) {
+function receiptHTML(order, opts = {}) {
   const sym = order.currency || state.settings.currency || '$';
   const store = order.store || { name: state.settings.storeName, address: state.settings.address, phone: state.settings.phone, footer: state.settings.receiptFooter };
   const payment = order.payment || { method: 'card' };
-  return `<div class="receipt-paper">
+  const layoutRaw = opts.layout !== undefined ? opts.layout : state.settings.receiptLayout;
+  const layout = layoutRaw === 'compact' || layoutRaw === 'detailed' ? layoutRaw : 'standard';
+  const showLogo = opts.showLogo !== undefined ? opts.showLogo : state.settings.receiptShowLogo !== false;
+  const logoHTML = cleanProductPhoto(state.settings.logo)
+    ? `<div class="receipt-logo has-photo"><img src="${esc(state.settings.logo)}" alt="" /></div>`
+    : `<div class="receipt-logo">${esc(initials(store.name).slice(0, 1) || 'N')}</div>`;
+  return `<div class="receipt-paper receipt-layout-${layout}">
     ${order.refunded ? `<div class="receipt-refunded"><span>Refunded</span></div>` : ''}
     <div class="receipt-brand">
-      ${cleanProductPhoto(state.settings.logo)
-        ? `<div class="receipt-logo has-photo"><img src="${esc(state.settings.logo)}" alt="" /></div>`
-        : `<div class="receipt-logo">${esc(initials(store.name).slice(0, 1) || 'N')}</div>`}
+      ${showLogo ? logoHTML : ''}
       <h3>${esc(store.name || 'My Store')}</h3>
       <p>${esc(store.address || '')}${store.phone ? '\n' + esc(store.phone) : ''}</p>
     </div>
@@ -3546,7 +3563,7 @@ function receiptHTML(order) {
     </div>
     <div class="receipt-lines">
       ${order.items.map((item) => `<div class="receipt-line">
-        <span class="rl-name">${esc(orderItemLabel(item))} <span class="rl-qty">× ${item.qty}</span></span>
+        <span class="rl-name">${esc(orderItemLabel(item))} <span class="rl-qty">× ${item.qty}</span>${layout === 'detailed' ? ` <span class="rl-unit">@ ${money(item.price, sym)}</span>` : ''}</span>
         <b>${money(item.price * item.qty, sym)}</b>
       </div>`).join('')}
     </div>
@@ -3570,6 +3587,50 @@ function receiptHTML(order) {
   </div>`;
 }
 
+function sampleReceiptOrder() {
+  const staff = session.staff || state.staff[0] || { id: 'demo', name: 'Staff' };
+  const items = [
+    { productId: 'demo-1', name: 'Iced Latte', variantLabel: 'Large', emoji: '🥤', price: 4.5, qty: 2, color: '#0ea5e9' },
+    { productId: 'demo-2', name: 'Croissant', variantLabel: null, emoji: '🥐', price: 3.25, qty: 1, color: '#f59e0b' }
+  ];
+  const subtotal = round2(items.reduce((sum, i) => sum + i.price * i.qty, 0));
+  const discountAmount = 1.25;
+  const taxRate = Number(state.settings.taxRate) || 0;
+  const tax = round2((subtotal - discountAmount) * taxRate / 100);
+  const total = round2(subtotal - discountAmount + tax);
+  const tendered = Math.ceil(total / 5) * 5;
+  return {
+    id: 'ord_preview',
+    number: 1042,
+    createdAt: new Date().toISOString(),
+    items,
+    subtotal,
+    discount: { type: 'amount', value: 1.25 },
+    discountAmount,
+    taxRate,
+    tax,
+    total,
+    currency: state.settings.currency,
+    note: 'No sugar, extra ice',
+    payment: { method: 'cash', tendered, change: round2(tendered - total) },
+    staff: { id: staff.id, name: staff.name },
+    store: { name: state.settings.storeName, address: state.settings.address, phone: state.settings.phone, footer: state.settings.receiptFooter },
+    refunded: false,
+    refundedAt: null
+  };
+}
+
+function updateReceiptPreview() {
+  const el = $('#receiptPreview');
+  if (!el) return;
+  const layoutEl = $('#setReceiptLayout');
+  const logoEl = $('#setReceiptShowLogo');
+  el.innerHTML = receiptHTML(sampleReceiptOrder(), {
+    layout: layoutEl ? layoutEl.value : state.settings.receiptLayout,
+    showLogo: logoEl ? logoEl.checked : state.settings.receiptShowLogo
+  });
+}
+
 function openReceipt(order, opts = {}) {
   if (!order) return;
   pendingReceipt = order;
@@ -3582,7 +3643,9 @@ function openReceipt(order, opts = {}) {
     </div>
     <p class="receipt-print-hint">${bluetoothPrintSupported()
       ? 'Wi-Fi and USB printers print from the normal dialog. Bluetooth prints straight to a receipt printer.'
-      : 'Wi-Fi, USB and AirPrint printers print from the normal dialog.'}</p>`;
+      : isAppleMobile()
+        ? 'On iPhone/iPad, use a Wi-Fi printer with AirPrint in the print dialog. For a Bluetooth receipt printer, open MN POS in the Bluefy browser.'
+        : 'Wi-Fi, USB and AirPrint printers print from the normal dialog.'}</p>`;
   const success = opts.afterSale
     ? `<div class="receipt-success"><span class="rs-icon">${ICONS.check}</span><div><strong>Payment received — ${money(order.total, order.currency)}</strong><span>${order.syncPending ? 'Sending to the shared store… the final receipt number will be confirmed once it syncs.' : 'Sale #' + esc(order.number) + ' is complete. You can print the receipt below.'}</span></div></div>`
     : '';
@@ -3598,6 +3661,11 @@ function printReceipt() {
 /* ---------- Bluetooth receipt printing (ESC/POS) ---------- */
 function bluetoothPrintSupported() {
   return typeof navigator !== 'undefined' && !!navigator.bluetooth;
+}
+function isAppleMobile() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = String(navigator.userAgent || '');
+  return /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
 const ESCPOS_ASCII_MAP = {
@@ -3759,10 +3827,27 @@ async function printReceiptBluetooth() {
   }
 }
 
-/* ---------- printer connection (Settings) ---------- */
+/* ---------- printer connection (Settings + top bar) ---------- */
+function openPrinterModal() {
+  openModal(modalShell('Receipt printer', `
+    <div class="modal-body">
+      <div id="printerStatus">${printerStatusHTML()}</div>
+      <p class="field-hint" style="margin:14px 0 0">Wi-Fi, USB and AirPrint printers print from the normal print dialog on any receipt. Bluetooth prints straight to a receipt printer.</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Done</button></div>`), 'modal-sm');
+}
+
+function refreshPrinterUi() {
+  const el = $('#printerStatus');
+  if (el) el.innerHTML = printerStatusHTML();
+}
+
 function printerStatusHTML() {
   if (!bluetoothPrintSupported()) {
-    return `<div class="printer-status"><span class="printer-dot"></span><div><strong>Bluetooth not available here</strong><span>Wi-Fi, USB and AirPrint printers print from the normal print dialog.</span></div></div>`;
+    const ios = isAppleMobile();
+    return `<div class="printer-status"><span class="printer-dot"></span><div><strong>Bluetooth not available in ${ios ? 'Safari on iPhone/iPad' : 'this browser'}</strong><span>${ios
+      ? 'Use AirPrint with a Wi-Fi printer from the print dialog, or open MN POS in the Bluefy browser to print to a Bluetooth receipt printer.'
+      : 'Wi-Fi, USB and AirPrint printers print from the normal print dialog.'}</span></div></div>`;
   }
   if (btPrinterChar && btPrinterName) {
     return `<div class="printer-status connected"><span class="printer-dot"></span><div><strong>${esc(btPrinterName)}</strong><span>Connected for Bluetooth printing</span></div></div>
@@ -3780,7 +3865,7 @@ async function connectPrinter() {
   try {
     const characteristic = await getBluetoothPrinter();
     btPrinterChar = characteristic;
-    renderSettingsPage();
+    refreshPrinterUi();
     toast('Printer connected' + (btPrinterName ? ' — ' + btPrinterName : ''), 'success');
   } catch (err) {
     if (err && err.name === 'NotFoundError') return;
@@ -3793,7 +3878,7 @@ function disconnectPrinter() {
   if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
   btPrinterChar = null;
   btPrinterName = '';
-  renderSettingsPage();
+  refreshPrinterUi();
   toast('Printer disconnected', 'info');
 }
 
@@ -4076,7 +4161,7 @@ function submitManagerAuth(form) {
    CSV EXPORT / DOWNLOADS
    ============================================================ */
 function csvEscape(value) {
-  const str = String(value ?? '');
+  const str = String(value == null ? '' : value);
   return /[",\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
 }
 
@@ -5065,6 +5150,19 @@ function renderSettingsPage() {
               <textarea class="textarea" id="setFooter" name="receiptFooter" maxlength="240" rows="2">${esc(s.receiptFooter)}</textarea>
               <p class="field-hint">Appears at the bottom of printed receipts.</p>
             </div>
+            ${isHeadManager() ? `<div class="field">
+              <label for="setReceiptLayout">Receipt layout <span class="field-hint" style="font-weight:400">(head manager only)</span></label>
+              <select class="select" id="setReceiptLayout" name="receiptLayout">
+                <option value="standard" ${s.receiptLayout === 'standard' ? 'selected' : ''}>Standard</option>
+                <option value="compact" ${s.receiptLayout === 'compact' ? 'selected' : ''}>Compact — smaller, saves paper</option>
+                <option value="detailed" ${s.receiptLayout === 'detailed' ? 'selected' : ''}>Detailed — shows unit prices</option>
+              </select>
+              <label class="checkbox" style="margin-top:2px"><input type="checkbox" id="setReceiptShowLogo" name="receiptShowLogo" ${s.receiptShowLogo !== false ? 'checked' : ''} /> <span>Show the shop logo on receipts</span></label>
+            </div>
+            <div class="field">
+              <label>Receipt preview</label>
+              <div class="receipt-preview" id="receiptPreview">${receiptHTML(sampleReceiptOrder(), { layout: s.receiptLayout, showLogo: s.receiptShowLogo })}</div>
+            </div>` : ''}
             <div class="field">
               <label for="setPrinterWidth">Receipt printer width</label>
               <select class="select" id="setPrinterWidth" name="printerWidth">
@@ -5175,6 +5273,10 @@ function saveSettings(form) {
     taxRate: round2(taxRate),
     receiptFooter: String(data.get('receiptFooter') || '').trim(),
     printerWidth: Number(data.get('printerWidth')) === 48 ? 48 : 32,
+    receiptLayout: isHeadManager()
+      ? (['compact', 'detailed'].includes(String(data.get('receiptLayout'))) ? String(data.get('receiptLayout')) : 'standard')
+      : state.settings.receiptLayout,
+    receiptShowLogo: isHeadManager() ? data.get('receiptShowLogo') === 'on' : state.settings.receiptShowLogo,
     showDemoHints: data.get('showDemoHints') === 'on',
     theme: String(data.get('theme') || state.settings.theme) === 'dark' ? 'dark' : 'light'
   };
@@ -6568,9 +6670,9 @@ function saveCupOpening(form) {
   const editing = Boolean(existing);
   const error = $('#cupOpeningError');
   const fd = new FormData(form);
-  const openingSmall = parseWholeNumber(String(fd.get('openingSmall') ?? '').trim());
-  const openingLarge = parseWholeNumber(String(fd.get('openingLarge') ?? '').trim());
-  const openingHot = parseWholeNumber(String(fd.get('openingHot') ?? '').trim());
+  const openingSmall = parseWholeNumber(String(fd.get('openingSmall') || '').trim());
+  const openingLarge = parseWholeNumber(String(fd.get('openingLarge') || '').trim());
+  const openingHot = parseWholeNumber(String(fd.get('openingHot') || '').trim());
   if (editing && existing.closingSmall !== null && existing.closingSmall !== undefined) {
     if (error) error.textContent = 'Today’s closing count is already saved. Ask a manager to edit the counts.';
     return;
@@ -6627,9 +6729,9 @@ function saveCupClosing(form) {
   if (!cups) { toast('Record the opening count first.', 'error'); renderDailyPage(); return; }
   if (cups.closingSmall !== null && cups.closingSmall !== undefined) { toast('Today is already closed.', 'error'); renderDailyPage(); return; }
   const fd = new FormData(form);
-  const closingSmall = parseWholeNumber(String(fd.get('closingSmall') ?? '').trim());
-  const closingLarge = parseWholeNumber(String(fd.get('closingLarge') ?? '').trim());
-  const closingHot = parseWholeNumber(String(fd.get('closingHot') ?? '').trim());
+  const closingSmall = parseWholeNumber(String(fd.get('closingSmall') || '').trim());
+  const closingLarge = parseWholeNumber(String(fd.get('closingLarge') || '').trim());
+  const closingHot = parseWholeNumber(String(fd.get('closingHot') || '').trim());
   if (closingSmall === null) { if (error) error.textContent = 'Enter the number of small cups left as a whole number (for example 66).'; return; }
   if (closingLarge === null) { if (error) error.textContent = 'Enter the number of large cups left as a whole number (for example 30).'; return; }
   if (closingHot === null) { if (error) error.textContent = 'Enter the number of hot cups left as a whole number (0 or more).'; return; }
@@ -6719,13 +6821,13 @@ function saveCupEdit(form) {
   const error = $('#cupEditError');
   if (!cups) { closeModal(); toast('Cup count not found.', 'error'); return; }
   const fd = new FormData(form);
-  const openingSmall = parseWholeNumber(String(fd.get('openingSmall') ?? '').trim());
-  const openingLarge = parseWholeNumber(String(fd.get('openingLarge') ?? '').trim());
-  const openingHotRaw = String(fd.get('openingHot') ?? '').trim();
+  const openingSmall = parseWholeNumber(String(fd.get('openingSmall') || '').trim());
+  const openingLarge = parseWholeNumber(String(fd.get('openingLarge') || '').trim());
+  const openingHotRaw = String(fd.get('openingHot') || '').trim();
   const openingHot = openingHotRaw === '' ? 0 : parseWholeNumber(openingHotRaw);
-  const cSRaw = String(fd.get('closingSmall') ?? '').trim();
-  const cLRaw = String(fd.get('closingLarge') ?? '').trim();
-  const cHRaw = String(fd.get('closingHot') ?? '').trim();
+  const cSRaw = String(fd.get('closingSmall') || '').trim();
+  const cLRaw = String(fd.get('closingLarge') || '').trim();
+  const cHRaw = String(fd.get('closingHot') || '').trim();
   const closingSmall = cSRaw === '' ? null : parseWholeNumber(cSRaw);
   const closingLarge = cLRaw === '' ? null : parseWholeNumber(cLRaw);
   const closingHot = cHRaw === '' ? null : parseWholeNumber(cHRaw);
@@ -8215,6 +8317,8 @@ function handleDocumentChange(e) {
     renderProductsBody();
   } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
     updateAttendanceSuggestionFromDom();
+  } else if (target.id === 'setReceiptLayout' || target.id === 'setReceiptShowLogo') {
+    updateReceiptPreview();
   } else if (target.name === 'theme') {
     state.settings.theme = target.value === 'dark' ? 'dark' : 'light';
     applyTheme(state.settings.theme);
