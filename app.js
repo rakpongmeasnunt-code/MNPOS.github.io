@@ -463,6 +463,7 @@ function seedState() {
     daily,
     attendance,
     expenses: [],
+    heldOrders: [],
     counters: { nextOrder: 1001 + orders.length }
   };
 }
@@ -659,6 +660,35 @@ function normalizeExpenses(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.map(normalizeExpense).filter(Boolean);
 }
+function normalizeHeldOrder(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const items = Array.isArray(raw.items) ? raw.items.map((i) => {
+    if (!i || typeof i !== 'object') return null;
+    const productId = String(i.productId || '').slice(0, 60);
+    if (!productId) return null;
+    return {
+      productId,
+      variantId: i.variantId ? String(i.variantId).slice(0, 30) : null,
+      qty: Math.max(1, Math.min(99, Math.floor(Number(i.qty) || 1)))
+    };
+  }).filter(Boolean).slice(0, 200) : [];
+  if (!items.length) return null;
+  const discount = raw.discount && typeof raw.discount === 'object' && Number(raw.discount.value) > 0
+    ? { type: raw.discount.type === 'percent' ? 'percent' : 'amount', value: round2(Number(raw.discount.value)) }
+    : null;
+  return {
+    id: String(raw.id || '').trim().slice(0, 60) || uid('hold'),
+    createdAt: dailyCleanIso(raw.createdAt) || new Date().toISOString(),
+    note: String(raw.note || '').trim().slice(0, 200),
+    items,
+    discount,
+    staff: raw.staff && raw.staff.name ? { id: String(raw.staff.id || '').slice(0, 60), name: String(raw.staff.name).slice(0, 50) } : null
+  };
+}
+function normalizeHeldOrders(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeHeldOrder).filter(Boolean).slice(-50);
+}
 function normalizePayroll(raw) {
   const data = raw && typeof raw === 'object' ? raw : {};
   // Money fields keep up to 5 decimals (e.g. 5.11111).
@@ -762,6 +792,7 @@ function normalizeState(raw) {
   data.daily = normalizeDaily(raw.daily);
   data.attendance = normalizeAttendance(raw.attendance);
   data.expenses = normalizeExpenses(raw.expenses);
+  data.heldOrders = normalizeHeldOrders(raw.heldOrders);
   data.payroll = normalizePayroll(raw.payroll);
   const maxNo = data.orders.reduce((max, o) => Math.max(max, Number(o.number) || 0), 0);
   data.counters.nextOrder = Math.max(Number(data.counters.nextOrder) || 1001, maxNo + 1);
@@ -2804,6 +2835,7 @@ function renderCart() {
       : `<div class="order-note-row empty"><button type="button" class="discount-link" data-action="open-note">${ICONS.note} Add order note</button></div>`)
     : '';
 
+  const heldCount = (state.heldOrders || []).length;
   foot.innerHTML = `
     ${session.cart.length ? `
       <div class="summary-row"><span>Subtotal</span><strong>${money(totals.subtotal)}</strong></div>
@@ -2811,12 +2843,17 @@ function renderCart() {
       ${noteRow}
       <div class="summary-row"><span>Tax (${totals.taxRate}%)</span><strong>${money(totals.tax)}</strong></div>
       <div class="summary-total"><span>Total</span><strong>${money(totals.total)}</strong></div>
+      <div class="cart-secondary">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="save-order">${ICONS.note} Save order</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="held-orders">${ICONS.receipt} Held orders${heldCount ? ' (' + heldCount + ')' : ''}</button>
+      </div>
       <button class="charge-btn" data-action="charge" ${count ? '' : 'disabled'}>
         <span class="charge-label"><span>Complete payment</span><strong>Charge order</strong></span>
         <span class="charge-right">${money(totals.total)}${ICONS.arrowRight}</span>
       </button>
       <p class="cart-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to charge</p>`
     : `<div class="summary-total" style="border-top:0;padding-top:0"><span>Total</span><strong>${money(0)}</strong></div>
+       ${heldCount ? `<div class="cart-secondary"><button type="button" class="btn btn-ghost btn-sm" data-action="held-orders">${ICONS.receipt} Held orders (${heldCount})</button></div>` : ''}
        <button class="charge-btn" disabled>
          <span class="charge-label"><span>Complete payment</span><strong>Charge order</strong></span>
          <span class="charge-right">${money(0)}${ICONS.arrowRight}</span>
@@ -2829,6 +2866,163 @@ function renderCart() {
   if (fabTotal) fabTotal.textContent = money(totals.total);
   const fab = $('#cartFab');
   if (fab) fab.style.visibility = session.cart.length ? 'visible' : 'hidden';
+}
+
+/* ---------- held orders (save before checkout) ---------- */
+function heldOrderTotals(held) {
+  let subtotal = 0;
+  (held.items || []).forEach((item) => {
+    const p = getProduct(item.productId);
+    if (!p) return;
+    const variant = productVariant(p, item.variantId);
+    const price = variant ? Number(variant.price) : Number(p.price) || 0;
+    subtotal += price * item.qty;
+  });
+  subtotal = round2(subtotal);
+  let discountAmount = 0;
+  if (held.discount && Number(held.discount.value) > 0) {
+    discountAmount = held.discount.type === 'percent'
+      ? round2(subtotal * Number(held.discount.value) / 100)
+      : Math.min(subtotal, Number(held.discount.value) || 0);
+  }
+  const taxable = round2(Math.max(0, subtotal - discountAmount));
+  const tax = round2(taxable * (Number(state.settings.taxRate) || 0) / 100);
+  return {
+    subtotal,
+    discountAmount,
+    tax,
+    total: round2(taxable + tax),
+    count: (held.items || []).reduce((sum, i) => sum + i.qty, 0)
+  };
+}
+
+function openSaveOrder() {
+  if (!session.cart.length) { toast('Add something to the order first.', 'error'); return; }
+  const totals = cartTotals();
+  openModal(modalShell('Save order for later', `
+    <form data-form="hold-order">
+      <div class="modal-body">
+        <div class="form-stack">
+          <p class="field-hint" style="margin:0">Keeps this order so you can finish it after the customer pays. Stock is not reserved until checkout.</p>
+          <div class="hold-summary">
+            <span>${cartCount()} item${cartCount() === 1 ? '' : 's'}</span>
+            <strong>${money(totals.total)}</strong>
+          </div>
+          <div class="field">
+            <label for="holdNote">Note <span class="field-hint" style="font-weight:400">(optional)</span></label>
+            <textarea class="textarea" id="holdNote" name="note" rows="2" maxlength="200" placeholder="e.g. Table 3 — waiting to pay">${esc(session.note || '')}</textarea>
+          </div>
+          <p class="form-error" id="holdError"></p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">${ICONS.check} Save order</button>
+      </div>
+    </form>`), 'modal-sm');
+}
+
+function saveHeldOrder(form) {
+  const note = String(new FormData(form).get('note') || '').trim().slice(0, 200);
+  const held = {
+    id: uid('hold'),
+    createdAt: new Date().toISOString(),
+    note,
+    items: session.cart.map((i) => ({ productId: i.productId, variantId: i.variantId || null, qty: i.qty })),
+    discount: session.discount ? { ...session.discount } : null,
+    staff: session.staff ? { id: session.staff.id, name: session.staff.name } : null
+  };
+  state.heldOrders.push(held);
+  const saved = persistState();
+  if (!saved) {
+    state.heldOrders = state.heldOrders.filter((h) => h.id !== held.id);
+    const err = $('#holdError');
+    if (err) err.textContent = 'Could not save the order. Check this phone\'s storage and try again.';
+    return;
+  }
+  session.cart = [];
+  session.discount = null;
+  session.note = '';
+  storage.sessionRemove(CART_KEY);
+  closeModal();
+  renderPOS();
+  toast('Order saved — find it in Held orders', 'success');
+}
+
+function openHeldOrders() {
+  const list = (state.heldOrders || []).slice().reverse();
+  openModal(modalShell('Held orders', `
+    <div class="modal-body">
+      ${list.length ? `<div class="held-list">${list.map((held) => {
+        const totals = heldOrderTotals(held);
+        return `<div class="held-row">
+          <div class="held-main">
+            <strong>${totals.count} item${totals.count === 1 ? '' : 's'} · ${money(totals.total)}</strong>
+            <span class="held-meta">${esc(held.staff ? held.staff.name : 'Staff')} · ${esc(formatDateTime(held.createdAt))}</span>
+            ${held.note ? `<span class="held-note">${ICONS.note} ${esc(held.note)}</span>` : ''}
+          </div>
+          <div class="held-actions">
+            <button type="button" class="btn btn-soft btn-sm" data-action="resume-order" data-id="${esc(held.id)}">Resume</button>
+            <button type="button" class="row-btn danger" data-action="delete-held-order" data-id="${esc(held.id)}" title="Delete saved order" aria-label="Delete saved order">${ICONS.trash}</button>
+          </div>
+        </div>`;
+      }).join('')}</div>` : `<div class="mini-empty">No saved orders yet.<br>Build an order and tap <b>Save order</b>.</div>`}
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" data-action="close-modal">Done</button></div>`), 'modal-md');
+}
+
+function resumeHeldOrder(id) {
+  const held = (state.heldOrders || []).find((h) => h.id === id);
+  if (!held) { toast('That saved order no longer exists.', 'error'); return; }
+  const doResume = () => {
+    session.cart = held.items.flatMap((item) => {
+      const p = getProduct(item.productId);
+      if (!p) return [];
+      let variantId = null;
+      if (productHasSizes(p)) {
+        const variant = productVariant(p, item.variantId);
+        if (!variant) return [];
+        variantId = variant.id;
+      }
+      return [{ productId: item.productId, variantId, qty: clamp(Math.floor(item.qty), 1, 99) }];
+    });
+    session.discount = held.discount ? { ...held.discount } : null;
+    session.note = held.note || '';
+    state.heldOrders = state.heldOrders.filter((h) => h.id !== id);
+    persistState();
+    saveCartSession();
+    closeModal();
+    renderPOS();
+    openCart();
+    toast('Order resumed', 'success');
+  };
+  if (session.cart.length) {
+    confirmDialog({
+      title: 'Replace the current order?',
+      message: 'Resuming this saved order will replace the items in your current order.',
+      confirmText: 'Resume order',
+      danger: false,
+      onConfirm: doResume
+    });
+  } else {
+    doResume();
+  }
+}
+
+function deleteHeldOrder(id) {
+  const held = (state.heldOrders || []).find((h) => h.id === id);
+  if (!held) return;
+  confirmDialog({
+    title: 'Delete this saved order?',
+    message: 'The saved order' + (held.note ? ' <b>“' + esc(held.note) + '”</b>' : '') + ' will be removed. This cannot be undone.',
+    confirmText: 'Delete order',
+    onConfirm: () => {
+      state.heldOrders = state.heldOrders.filter((h) => h.id !== id);
+      persistState();
+      openHeldOrders();
+      toast('Saved order deleted', 'info');
+    }
+  });
 }
 
 function openCart() {
@@ -7490,6 +7684,10 @@ function handleDocumentClick(e) {
     case 'charge': openPayment(); break;
     case 'open-discount': openDiscount(); break;
     case 'remove-discount': removeDiscount(); break;
+    case 'save-order': openSaveOrder(); break;
+    case 'held-orders': openHeldOrders(); break;
+    case 'resume-order': resumeHeldOrder(el.dataset.id); break;
+    case 'delete-held-order': deleteHeldOrder(el.dataset.id); break;
     case 'remove-discount-modal': removeDiscount(); break;
     case 'open-note': openOrderNote(); break;
     case 'remove-note': removeOrderNote(); break;
@@ -7697,6 +7895,7 @@ function handleDocumentSubmit(e) {
   else if (type === 'checklist-add') saveChecklistAdd(form);
   else if (type === 'checklist-item') saveChecklistItem(form);
   else if (type === 'attendance-review') saveAttendanceReview(form);
+  else if (type === 'hold-order') saveHeldOrder(form);
   else if (type === 'expense') saveExpense(form);
   else if (type === 'salary') saveSalary(form);
 }
