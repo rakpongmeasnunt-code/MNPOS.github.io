@@ -715,6 +715,15 @@ svg { flex: none; }
    PRODUCTS
    ============================================================ */
 .table-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.select-sm { height: 34px; padding: 0 30px 0 11px; font-size: 12.5px; font-weight: 550; border-radius: 10px; width: auto; }
+.row-actions .row-btn.ok { color: var(--success); background: var(--success-soft); }
+.row-actions .row-btn.ok:hover { background: var(--success); color: #fff; }
+.badge-confirmed { background: var(--success-soft); color: var(--success); margin-left: 5px; }
+.orders-select-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.order-select-wrap { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.order-select-wrap:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.order-select-wrap:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); }
+.order-select { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0; }
 .product-cell { display: flex; align-items: center; gap: 11px; min-width: 170px; }
 .product-cell .p-emoji { width: 36px; height: 36px; border-radius: 10px; font-size: 18px; margin: 0; }
 .product-cell strong { display: block; font-size: 12.5px; font-weight: 600; }
@@ -2321,5 +2330,3 @@ label.expense-method-choice:has(input:checked) {
   .cr-label { display: block; }
   .cr-cell { flex-direction: row; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 }
-
-
