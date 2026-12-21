@@ -138,7 +138,8 @@ let session = { staff: null, cart: [], discount: null, note: '', shiftStart: nul
 let currentView = 'pos';
 let posQuery = '';
 let posCategory = 'all';
-let ordersState = { range: 'today', search: '' };
+let ordersState = { range: 'today', search: '', payment: 'all' };
+let ordersSelection = new Set();
 let productsState = { search: '', category: 'all' };
 let productPhotoDraft = '';
 let productPhotoBusy = false;
@@ -2267,7 +2268,8 @@ function renderLogin() {
   const store = state.settings.storeName || 'My Store';
   $('#loginStoreName').textContent = store;
   $('#loginStoreBadge').textContent = initials(store).slice(0, 1) || 'N';
-  $('#demoHint').hidden = !state.settings.showDemoHints;
+  const demoHint = $('#demoHint');
+  if (demoHint) demoHint.hidden = !state.settings.showDemoHints;
   document.title = 'Sign in · ' + store;
   applyTheme(state.settings.theme);
   updatePinDots();
@@ -2339,6 +2341,7 @@ function doLogout() {
   closeSideMenu();
   closeModal();
   closeCart(true);
+  ordersSelection.clear();
   session = { staff: null, cart: [], discount: null, note: '', shiftStart: null };
   dailyState = { editingOpening: false, showAllHistory: false, drafts: { openingSmall: null, openingLarge: null, openingHot: null, closingSmall: null, closingLarge: null, closingHot: null } };
   attendanceState = { date: null, showAllHistory: false };
@@ -3581,6 +3584,7 @@ function receiptHTML(order, opts = {}) {
       ${payment.method === 'cash'
         ? `<div class="rp-row"><span>Cash received</span><b>${money(payment.tendered, sym)}</b></div><div class="rp-row"><span>Change</span><b>${money(payment.change, sym)}</b></div>`
         : `<div class="rp-row"><span>Payment method</span><b>${esc(paymentLabel(payment.method))}</b></div>`}
+      ${order.paymentConfirmed ? `<div class="rp-row"><span>Payment received ✓</span><b>${esc(formatDateTime(order.paymentConfirmed.at))}</b></div>` : ''}
       ${Array.isArray(order.edits) && order.edits.length
         ? `<div class="rp-row"><span>Edited ${esc(formatDateTime(order.edits[order.edits.length - 1].at))}</span><b>${esc(order.edits[order.edits.length - 1].by ? order.edits[order.edits.length - 1].by.name : 'Head manager')}</b></div>`
         : ''}
@@ -3942,10 +3946,15 @@ function ordersInRange(range, includeSearch = true) {
     start = rangeStart(range);
   }
   const q = includeSearch ? ordersState.search.trim().toLowerCase() : '';
+  const payFilter = includeSearch ? ordersState.payment : 'all';
   return state.orders.filter((order) => {
     const d = new Date(order.createdAt);
     if (d < start) return false;
     if (end && d >= end) return false;
+    if (payFilter && payFilter !== 'all') {
+      const method = order.payment && order.payment.method ? order.payment.method : 'card';
+      if (method !== payFilter) return false;
+    }
     if (!q) return true;
     const haystack = [
       String(order.number),
@@ -3962,6 +3971,10 @@ function renderOrdersPage() {
   const page = $('#ordersPage');
   if (!page) return;
   clampOrdersRange();
+  const visibleOrders = ordersInRange(ordersState.range);
+  const selectable = visibleOrders.filter((o) => !o.paymentConfirmed);
+  const allSelected = selectable.length > 0 && selectable.every((o) => ordersSelection.has(o.id));
+  const selectedCount = [...ordersSelection].filter((id) => state.orders.some((o) => o.id === id && !o.paymentConfirmed)).length;
   page.innerHTML = `
     <div class="page-toolbar">
       <div><h2>Sales history</h2><p>Every sale, ready to review or reprint.</p></div>
@@ -3969,6 +3982,10 @@ function renderOrdersPage() {
         <div class="segmented" aria-label="Date range">
           ${orderRangeButtons(ordersState.range)}
         </div>
+        ${isHeadManager() ? `<div class="orders-select-tools">
+          <button class="btn btn-ghost btn-sm" data-action="orders-select-all" ${selectable.length ? '' : 'disabled'}>${ICONS.check} ${allSelected ? 'Clear selection' : 'Select all'}</button>
+          ${selectedCount ? `<button class="btn btn-primary btn-sm" data-action="orders-confirm-selected">${ICONS.check} Confirm received (${selectedCount})</button>` : ''}
+        </div>` : ''}
         <button class="btn btn-ghost btn-sm" data-action="export-orders">${ICONS.download} Export CSV</button>
       </div>
     </div>
@@ -3980,6 +3997,12 @@ function renderOrdersPage() {
             ${ICONS.search}
             <input id="ordersSearchInput" type="search" placeholder="Search orders, staff, notes or items…" value="${esc(ordersState.search)}" autocomplete="off" />
           </div>
+          <select class="select select-sm" id="ordersPaymentFilter" aria-label="Filter by payment method">
+            <option value="all" ${ordersState.payment === 'all' ? 'selected' : ''}>All payments</option>
+            <option value="cash" ${ordersState.payment === 'cash' ? 'selected' : ''}>Cash only</option>
+            <option value="aba" ${ordersState.payment === 'aba' ? 'selected' : ''}>ABA only</option>
+            <option value="card" ${ordersState.payment === 'card' ? 'selected' : ''}>Card only</option>
+          </select>
         </div>
       </div>
       <div id="ordersBody"></div>
@@ -4053,11 +4076,16 @@ function renderOrdersBody() {
             <td>${esc(order.staff ? order.staff.name : '—')}</td>
             <td><span class="pay-pill">${paymentIcon(order.payment && order.payment.method)}${esc(paymentLabel(order.payment && order.payment.method))}</span></td>
             <td class="cell-strong">${money(order.total, order.currency)}</td>
-            <td><span class="badge ${order.refunded ? 'badge-refunded' : 'badge-paid'}">${order.refunded ? 'Refunded' : 'Paid'}</span>${Array.isArray(order.edits) && order.edits.length ? `<span class="badge badge-edited" title="Edited ${esc(formatDateTime(order.edits[order.edits.length - 1].at))}">Edited</span>` : ''}</td>
+            <td><span class="badge ${order.refunded ? 'badge-refunded' : 'badge-paid'}">${order.refunded ? 'Refunded' : 'Paid'}</span>${order.paymentConfirmed ? `<span class="badge badge-confirmed" title="Confirmed by ${esc(order.paymentConfirmed.by ? order.paymentConfirmed.by.name : 'Head manager')} ${esc(formatDateTime(order.paymentConfirmed.at))}">Received</span>` : ''}${Array.isArray(order.edits) && order.edits.length ? `<span class="badge badge-edited" title="Edited ${esc(formatDateTime(order.edits[order.edits.length - 1].at))}">Edited</span>` : ''}</td>
             <td>
               <div class="row-actions">
                 <button class="row-btn" data-action="view-order" data-id="${esc(order.id)}" title="View receipt">${ICONS.eye}</button>
                 ${isHeadManager() && !order.refunded ? `<button class="row-btn" data-action="edit-order" data-id="${esc(order.id)}" title="Edit order">${ICONS.edit}</button>` : ''}
+                ${isHeadManager()
+                  ? (order.paymentConfirmed
+                    ? `<button class="row-btn ok" data-action="confirm-payment-received" data-id="${esc(order.id)}" title="Payment confirmed">${ICONS.check}</button>`
+                    : `<label class="order-select-wrap" title="Select for payment confirmation"><input type="checkbox" class="order-select" data-id="${esc(order.id)}" ${ordersSelection.has(order.id) ? 'checked' : ''} aria-label="Select order #${esc(order.number)}" /></label>`)
+                  : ''}
                 ${!order.refunded ? `<button class="row-btn danger" data-action="refund-order" data-id="${esc(order.id)}" title="Refund order">${ICONS.refund}</button>` : ''}
               </div>
             </td>
@@ -4137,6 +4165,70 @@ function orderEditSummary(before, after, sym) {
   }
   if ((before.note || '') !== (after.note || '')) parts.push('note changed');
   return parts.length ? parts.join(' · ') : 'no visible change';
+}
+
+function toggleSelectAllOrders() {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const selectable = ordersInRange(ordersState.range).filter((o) => !o.paymentConfirmed);
+  const allSelected = selectable.length > 0 && selectable.every((o) => ordersSelection.has(o.id));
+  if (allSelected) selectable.forEach((o) => ordersSelection.delete(o.id));
+  else selectable.forEach((o) => ordersSelection.add(o.id));
+  renderOrdersPage();
+}
+
+function confirmSelectedPayments() {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const ids = [...ordersSelection].filter((id) => state.orders.some((o) => o.id === id && !o.paymentConfirmed));
+  if (!ids.length) { toast('Nothing selected to confirm.', 'info'); ordersSelection.clear(); renderOrdersPage(); return; }
+  const total = state.orders.filter((o) => ids.includes(o.id)).reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+  confirmDialog({
+    title: 'Confirm ' + ids.length + ' payment' + (ids.length === 1 ? '' : 's') + ' received?',
+    message: 'Mark <b>' + ids.length + ' order' + (ids.length === 1 ? '' : 's') + '</b> (' + money(total) + ') as received? This is saved with your name and the time.',
+    confirmText: 'Yes, confirm received',
+    icon: ICONS.check,
+    onConfirm: () => {
+      const now = new Date().toISOString();
+      const by = { id: session.staff.id, name: session.staff.name };
+      ids.forEach((id) => {
+        const order = state.orders.find((o) => o.id === id);
+        if (order && !order.paymentConfirmed) order.paymentConfirmed = { at: now, by };
+      });
+      ordersSelection.clear();
+      persistState();
+      renderOrdersPage();
+      toast(ids.length + ' payment' + (ids.length === 1 ? '' : 's') + ' confirmed', 'success');
+    }
+  });
+}
+
+function confirmPaymentReceived(orderId) {
+  if (!isHeadManager()) { toast('Head manager access required.', 'error'); return; }
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) { toast('That order no longer exists.', 'error'); return; }
+  const existing = order.paymentConfirmed && order.paymentConfirmed.at ? order.paymentConfirmed : null;
+  const methodLabel = paymentLabel(order.payment && order.payment.method);
+  confirmDialog({
+    title: existing ? 'Undo payment confirmation?' : 'Confirm payment received?',
+    message: existing
+      ? 'Order #' + order.number + ' was confirmed as received by <b>' + esc(existing.by ? existing.by.name : 'Head manager') + '</b> on ' + esc(formatDateTime(existing.at)) + '. Remove that confirmation?'
+      : 'Mark order #' + order.number + ' <b>(' + money(order.total, order.currency) + ' ' + esc(methodLabel) + ')</b> as received? This is saved with your name and the time.',
+    confirmText: existing ? 'Remove confirmation' : 'Yes, payment received',
+    danger: Boolean(existing),
+    icon: existing ? undefined : ICONS.check,
+    onConfirm: () => {
+      if (existing) {
+        delete order.paymentConfirmed;
+      } else {
+        order.paymentConfirmed = {
+          at: new Date().toISOString(),
+          by: { id: session.staff.id, name: session.staff.name }
+        };
+      }
+      persistState();
+      renderOrdersPage();
+      toast(existing ? 'Payment confirmation removed' : 'Payment confirmed for order #' + order.number, existing ? 'info' : 'success');
+    }
+  });
 }
 
 function openOrderEditModal(orderId) {
@@ -8242,6 +8334,9 @@ function handleDocumentClick(e) {
     case 'print-receipt': printReceipt(); break;
     case 'print-bluetooth': printReceiptBluetooth(); break;
     case 'edit-order': openOrderEditModal(el.dataset.id); break;
+    case 'confirm-payment-received': confirmPaymentReceived(el.dataset.id); break;
+    case 'orders-select-all': toggleSelectAllOrders(); break;
+    case 'orders-confirm-selected': confirmSelectedPayments(); break;
     case 'printer-connect': connectPrinter(); break;
     case 'printer-disconnect': disconnectPrinter(); break;
     case 'printer-test': testPrint(); break;
@@ -8444,98 +8539,3 @@ function handleDocumentSubmit(e) {
 }
 
 function handleDocumentInput(e) {
-  const target = e.target;
-  if (target.id === 'ordersSearchInput') {
-    ordersState.search = target.value;
-    renderOrdersBody();
-  } else if (target.id === 'productAdminSearch') {
-    productsState.search = target.value;
-    renderProductsBody();
-  } else if (target.id === 'discountValue') {
-    updateDiscountPreview();
-  } else if (['cupOpeningSmall', 'cupOpeningLarge', 'cupOpeningHot'].includes(target.id)) {
-    dailyState.drafts[target.id.replace('cupOpening', 'opening')] = target.value;
-    updateCupLivePreview();
-  } else if (['cupClosingSmall', 'cupClosingLarge', 'cupClosingHot'].includes(target.id)) {
-    dailyState.drafts[target.id.replace('cupClosing', 'closing')] = target.value;
-    updateCupLivePreview();
-  } else if (['cupEditOpeningSmall', 'cupEditOpeningLarge', 'cupEditOpeningHot', 'cupEditClosingSmall', 'cupEditClosingLarge', 'cupEditClosingHot'].includes(target.id)) {
-    updateCupLivePreview();
-  } else if (['salaryDaily', 'salaryDayOffRate', 'salaryDaysOff', 'salaryOtRate', 'salaryOtDays', 'salaryAttRate', 'salaryAttDays'].includes(target.id)) {
-    updateSalaryPreview();
-  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
-    updateAttendanceSuggestionFromDom();
-  } else if (target.id === 'attReviewNoteText') {
-    const noteError = $('#attNoteError');
-    if (noteError) noteError.textContent = '';
-  }
-}
-
-function handleDocumentChange(e) {
-  const target = e.target;
-  if (target.id === 'productPhotoInput') {
-    const file = target.files && target.files[0];
-    if (file) handleProductPhotoFile(file);
-  } else if (target.id === 'staffPhotoInput') {
-    const file = target.files && target.files[0];
-    if (file) handleStaffPhotoFile(file);
-  } else if (target.id === 'expenseReceiptInput') {
-    const file = target.files && target.files[0];
-    if (file) handleReceiptPhotoFile(file);
-  } else if (target.id === 'shopLogoInput') {
-    const file = target.files && target.files[0];
-    if (file) handleShopLogoFile(file);
-  } else if (target.id === 'appLogoInput') {
-    const file = target.files && target.files[0];
-    if (file) handleAppLogoFile(file);
-  } else if (target.id === 'productCategoryFilter') {
-    productsState.category = target.value;
-    renderProductsBody();
-  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
-    updateAttendanceSuggestionFromDom();
-  } else if (target.id === 'setReceiptLayout' || target.id === 'setReceiptShowLogo') {
-    updateReceiptPreview();
-  } else if (target.name === 'theme') {
-    state.settings.theme = target.value === 'dark' ? 'dark' : 'light';
-    applyTheme(state.settings.theme);
-    persistState();
-  } else if (target.id === 'attendanceDate') {
-    const value = String(target.value || '');
-    attendanceState.date = /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= todayKey() ? value : todayKey();
-    attendanceState.showAllHistory = false;
-    if (currentView === 'attendance') renderAttendancePage();
-  }
-}
-
-/* ============================================================
-   BOOT
-   ============================================================ */
-function init() {
-  const hadLocalRaw = Boolean(storage.get(STORAGE_KEY));
-  state = loadState();
-  cloudHadLocalData = hadLocalRaw;
-  cloudSession = loadCloudSession();
-  loadSyncState();
-  applyTheme(state.settings.theme);
-  applyBranding();
-  bindEvents();
-  tickClock();
-  setInterval(tickClock, 15000);
-  if (lastDataWarning) {
-    setTimeout(() => toast('Saved data could not be read — demo data restored.', 'error'), 500);
-  }
-  if (!storage.available) {
-    setTimeout(() => toast('Browser storage is blocked. Sales will not persist on this device.', 'error'), 1100);
-  }
-
-  if (CLOUD_ENABLED && cloudSession) {
-    pullStoreOnBoot();
-  } else if (CLOUD_ENABLED && !cloudHadLocalData) {
-    showCloudScreen();
-  } else {
-    updateSyncUi('local');
-    renderLogin();
-  }
-}
-
-init();
