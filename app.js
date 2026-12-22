@@ -8539,3 +8539,105 @@ function handleDocumentSubmit(e) {
 }
 
 function handleDocumentInput(e) {
+  const target = e.target;
+  if (target.id === 'ordersSearchInput') {
+    ordersState.search = target.value;
+    renderOrdersBody();
+  } else if (target.id === 'productAdminSearch') {
+    productsState.search = target.value;
+    renderProductsBody();
+  } else if (target.id === 'discountValue') {
+    updateDiscountPreview();
+  } else if (['cupOpeningSmall', 'cupOpeningLarge', 'cupOpeningHot'].includes(target.id)) {
+    dailyState.drafts[target.id.replace('cupOpening', 'opening')] = target.value;
+    updateCupLivePreview();
+  } else if (['cupClosingSmall', 'cupClosingLarge', 'cupClosingHot'].includes(target.id)) {
+    dailyState.drafts[target.id.replace('cupClosing', 'closing')] = target.value;
+    updateCupLivePreview();
+  } else if (['cupEditOpeningSmall', 'cupEditOpeningLarge', 'cupEditOpeningHot', 'cupEditClosingSmall', 'cupEditClosingLarge', 'cupEditClosingHot'].includes(target.id)) {
+    updateCupLivePreview();
+  } else if (['salaryDaily', 'salaryDayOffRate', 'salaryDaysOff', 'salaryOtRate', 'salaryOtDays', 'salaryAttRate', 'salaryAttDays'].includes(target.id)) {
+    updateSalaryPreview();
+  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
+    updateAttendanceSuggestionFromDom();
+  } else if (target.id === 'attReviewNoteText') {
+    const noteError = $('#attNoteError');
+    if (noteError) noteError.textContent = '';
+  }
+}
+
+function handleDocumentChange(e) {
+  const target = e.target;
+  if (target.id === 'productPhotoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleProductPhotoFile(file);
+  } else if (target.id === 'staffPhotoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleStaffPhotoFile(file);
+  } else if (target.id === 'expenseReceiptInput') {
+    const file = target.files && target.files[0];
+    if (file) handleReceiptPhotoFile(file);
+  } else if (target.id === 'shopLogoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleShopLogoFile(file);
+  } else if (target.id === 'appLogoInput') {
+    const file = target.files && target.files[0];
+    if (file) handleAppLogoFile(file);
+  } else if (target.id === 'productCategoryFilter') {
+    productsState.category = target.value;
+    renderProductsBody();
+  } else if (target.id === 'attReviewClockIn' || target.id === 'attReviewClockOut') {
+    updateAttendanceSuggestionFromDom();
+  } else if (target.id === 'ordersPaymentFilter') {
+    ordersState.payment = ['cash', 'aba', 'card'].includes(target.value) ? target.value : 'all';
+    renderOrdersPage();
+  } else if (target.classList && target.classList.contains('order-select')) {
+    if (target.checked) ordersSelection.add(target.dataset.id);
+    else ordersSelection.delete(target.dataset.id);
+    renderOrdersPage();
+  } else if (target.id === 'setReceiptLayout' || target.id === 'setReceiptShowLogo') {
+    updateReceiptPreview();
+  } else if (target.name === 'theme') {
+    state.settings.theme = target.value === 'dark' ? 'dark' : 'light';
+    applyTheme(state.settings.theme);
+    persistState();
+  } else if (target.id === 'attendanceDate') {
+    const value = String(target.value || '');
+    attendanceState.date = /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= todayKey() ? value : todayKey();
+    attendanceState.showAllHistory = false;
+    if (currentView === 'attendance') renderAttendancePage();
+  }
+}
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+function init() {
+  const hadLocalRaw = Boolean(storage.get(STORAGE_KEY));
+  state = loadState();
+  cloudHadLocalData = hadLocalRaw;
+  cloudSession = loadCloudSession();
+  loadSyncState();
+  applyTheme(state.settings.theme);
+  applyBranding();
+  bindEvents();
+  tickClock();
+  setInterval(tickClock, 15000);
+  if (lastDataWarning) {
+    setTimeout(() => toast('Saved data could not be read — demo data restored.', 'error'), 500);
+  }
+  if (!storage.available) {
+    setTimeout(() => toast('Browser storage is blocked. Sales will not persist on this device.', 'error'), 1100);
+  }
+
+  if (CLOUD_ENABLED && cloudSession) {
+    pullStoreOnBoot();
+  } else if (CLOUD_ENABLED && !cloudHadLocalData) {
+    showCloudScreen();
+  } else {
+    updateSyncUi('local');
+    renderLogin();
+  }
+}
+
+init();
