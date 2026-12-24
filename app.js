@@ -118,19 +118,134 @@ const hexToRgba = (hex, alpha) => {
   return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
 };
 
-const storage = {
-  available: true,
-  lastError: null,
-  get(key) { try { return localStorage.getItem(key); } catch (e) { this.available = false; return null; } },
-  set(key, value) {
-    try { localStorage.setItem(key, value); this.lastError = null; return true; }
-    catch (e) { if (!isQuotaError(e)) this.available = false; this.lastError = e; return false; }
-  },
-  remove(key) { try { localStorage.removeItem(key); } catch (e) { this.available = false; } },
-  sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } },
-  sessionSet(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* ignore */ } },
-  sessionRemove(key) { try { sessionStorage.removeItem(key); } catch (e) { /* ignore */ } }
-};
+/* ============================================================
+   STORAGE — IndexedDB first (huge quota), localStorage fallback.
+   Photos are base64 strings and quickly overflow localStorage's
+   ~5 MB limit, which showed up as "storage full". IndexedDB lifts
+   that to hundreds of MB.
+   ============================================================ */
+const IDB_NAME = 'mn-pos-store';
+const IDB_STORE = 'kv';
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('indexedDB blocked'));
+  });
+}
+function idbTx(mode, fn) {
+  return idbOpen().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, mode);
+    const store = tx.objectStore(IDB_STORE);
+    let result;
+    try { result = fn(store); } catch (e) { reject(e); return; }
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  }));
+}
+
+const storage = (() => {
+  const mem = new Map();
+  const dirty = new Set();
+  let readyPromise = null;
+  let writeTimer = null;
+  const hasIdb = (typeof indexedDB !== 'undefined');
+  let idbWorking = hasIdb;
+  const api = {
+    available: true,
+    lastError: null,
+
+    ready() {
+      if (!readyPromise) {
+        readyPromise = (async () => {
+          if (hasIdb) {
+            try {
+              const keys = await idbTx('readonly', (s) => s.getAllKeys());
+              for (const k of keys) {
+                const v = await idbTx('readonly', (s) => s.get(k));
+                if (v != null) mem.set(k, v);
+              }
+            } catch (e) {
+              idbWorking = false;
+              api.available = false;
+            }
+          } else {
+            idbWorking = false;
+          }
+          // One-time migration: if IndexedDB has no data, pull from localStorage.
+          if (mem.size === 0) {
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.indexOf('novapos.') === 0) {
+                  const v = localStorage.getItem(k);
+                  if (v != null) { mem.set(k, v); dirty.add(k); }
+                }
+              }
+            } catch (e) { /* ignore */ }
+          }
+          if (dirty.size) flushNow();
+        })();
+      }
+      return readyPromise;
+    },
+
+    get(key) {
+      if (mem.has(key)) return mem.get(key);
+      if (idbWorking) return null;
+      try { return localStorage.getItem(key); } catch (e) { api.available = false; return null; }
+    },
+
+    set(key, value) {
+      if (!idbWorking) {
+        try { localStorage.setItem(key, value); api.lastError = null; return true; }
+        catch (e) { if (!isQuotaError(e)) api.available = false; api.lastError = e; return false; }
+      }
+      mem.set(key, value);
+      api.lastError = null;
+      dirty.add(key);
+      scheduleFlush();
+      return true;
+    },
+
+    remove(key) {
+      mem.delete(key);
+      dirty.add(key);
+      scheduleFlush();
+      try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+    },
+
+    flush() { return flushNow(); },
+
+    sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } },
+    sessionSet(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* ignore */ } },
+    sessionRemove(key) { try { sessionStorage.removeItem(key); } catch (e) { /* ignore */ } }
+  };
+
+  function flushNow() {
+    if (!dirty.size) return Promise.resolve();
+    const keys = [...dirty];
+    dirty.clear();
+    return Promise.all(keys.map((k) => {
+      const v = mem.get(k);
+      return idbTx('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))).catch((e) => { api.lastError = e; });
+    }));
+  }
+  function scheduleFlush() {
+    if (writeTimer) clearTimeout(writeTimer);
+    writeTimer = setTimeout(() => { writeTimer = null; flushNow(); }, 50);
+  }
+  window.addEventListener('pagehide', () => { if (dirty.size) flushNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty.size) flushNow(); });
+
+  return api;
+})();
 
 /* ---------- global state ---------- */
 let state = null;
@@ -5604,6 +5719,7 @@ async function performRestore(data) {
       if (res && res.exists === false) throw new CloudError('Shared store is not set up.');
       await applyServerResponse(res);
       storage.sessionRemove(CART_KEY);
+      await storage.flush();
       location.reload();
     } catch (err) {
       toast(isCloudNetworkError(err) ? 'No connection — the backup was not restored.' : ((err && err.message) || 'Could not restore the backup.'), 'error');
@@ -5613,6 +5729,7 @@ async function performRestore(data) {
   state = next;
   persistState();
   storage.sessionRemove(CART_KEY);
+  await storage.flush();
   location.reload();
 }
 
@@ -5684,13 +5801,14 @@ async function performClearData(kind) {
   toast(kind === 'attendance' ? 'Attendance history cleared' : 'Cup count history cleared', 'info');
 }
 
-function performFactoryReset() {
+async function performFactoryReset() {
   stopCloudSync();
   const keepSession = Boolean(CLOUD_ENABLED && cloudSession);
   storage.remove(STORAGE_KEY);
   storage.remove(CLOUD_SYNC_KEY);
   storage.sessionRemove(CART_KEY);
   if (!keepSession) saveCloudSession(null);
+  try { await storage.flush(); } catch (e) { /* ignore */ }
   location.reload();
 }
 
@@ -8612,7 +8730,8 @@ function handleDocumentChange(e) {
 /* ============================================================
    BOOT
    ============================================================ */
-function init() {
+async function init() {
+  await storage.ready();
   const hadLocalRaw = Boolean(storage.get(STORAGE_KEY));
   state = loadState();
   cloudHadLocalData = hadLocalRaw;
@@ -8640,4 +8759,4 @@ function init() {
   }
 }
 
-init();
+init().catch((err) => { console.error('MN POS: failed to start', err); });
