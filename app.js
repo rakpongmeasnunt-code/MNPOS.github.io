@@ -5,7 +5,7 @@
    ============================================================ */
 const STORAGE_KEY = 'novapos.v1';
 const CART_KEY = 'novapos.cart.v1';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.2';
 
 /* ---------- shared store (Supabase) ---------- */
 // Connection details live in config.js so each store can use its own project.
@@ -142,9 +142,11 @@ function idbTx(mode, fn) {
   return idbOpen().then((db) => new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, mode);
     const store = tx.objectStore(IDB_STORE);
-    let result;
-    try { result = fn(store); } catch (e) { reject(e); return; }
-    tx.oncomplete = () => resolve(result);
+    let request;
+    try { request = fn(store); } catch (e) { reject(e); return; }
+    // fn returns an IDBRequest (get / getAllKeys / put / delete). Resolve with
+    // its result once the transaction commits — not with the request object.
+    tx.oncomplete = () => resolve(request && typeof request === 'object' && 'result' in request ? request.result : request);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   }));
@@ -178,19 +180,25 @@ const storage = (() => {
           } else {
             idbWorking = false;
           }
-          // One-time migration: if IndexedDB has no data, pull from localStorage.
-          if (mem.size === 0) {
+          // One-time migration from the old localStorage storage. An earlier
+          // build wrote to localStorage (its IndexedDB reads were broken), so
+          // localStorage is authoritative here: import it over any IndexedDB
+          // copy, then clear it so it never shadows newer IndexedDB data.
+          if (idbWorking) {
             try {
+              const migrateKeys = [];
               for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);
-                if (k && k.indexOf('novapos.') === 0) {
-                  const v = localStorage.getItem(k);
-                  if (v != null) { mem.set(k, v); dirty.add(k); }
-                }
+                if (k && k.indexOf('novapos.') === 0) migrateKeys.push(k);
+              }
+              for (const k of migrateKeys) {
+                const v = localStorage.getItem(k);
+                if (v != null) { mem.set(k, v); dirty.add(k); }
+                localStorage.removeItem(k);
               }
             } catch (e) { /* ignore */ }
           }
-          if (dirty.size) flushNow();
+          if (dirty.size) await flushNow();
         })();
       }
       return readyPromise;
@@ -953,9 +961,10 @@ function persistState(target) {
   const doc = target || state;
   if (!doc) return false;
   const ok = storage.set(STORAGE_KEY, JSON.stringify(doc));
-  if (!ok) return false;
-  if (target) return true;
+  if (target) return ok;
 
+  // Queue the cloud change even if local persistence failed (for example a
+  // full browser quota) — the shared store should still receive the update.
   if (syncStarted && cloudSession) {
     if (suppressDiffDepth === 0 && syncBaseState) {
       try {
@@ -972,7 +981,7 @@ function persistState(target) {
     }
     syncBaseState = jsonClone(doc);
   }
-  return true;
+  return ok;
 }
 
 function isQuotaError(err) {
